@@ -1,0 +1,9 @@
+:root { --pl-ink: #1d2b28; --pl-green: #17664f; --pl-muted: #687570; --pl-surface: #f5f7f5; }
+body { color: var(--pl-ink); background: var(--pl-surface); }
+.navbar-brand { letter-spacing: -.04em; font-weight: 750; }
+.hero { background: linear-gradient(120deg, #e4eee8, #f5f7f5 68%); }
+.property-card { height: 100%; border: 0; box-shadow: 0 .3rem 1.4rem rgba(20, 45, 35, .07); }
+.property-placeholder { min-height: 210px; background: linear-gradient(135deg, #dbe7df, #eff3ef); display: grid; place-items: center; color: var(--pl-muted); }
+.admin-nav { background: #183c32; }
+.form-section { background: #fff; border: 1px solid #dee5e0; border-radius: .75rem; padding: 1.25rem; margin-bottom: 1.25rem; }
+.text-muted-strong { color: var(--pl-muted); }

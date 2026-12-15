@@ -1,0 +1,1 @@
+<?php $title='Page not found'; require APP_ROOT . '/views/layout/header.php'; ?><div class="container py-5"><h1>Page not found</h1><p>The page may have moved or is no longer available.</p><a href="/" class="btn btn-success">Back to property search</a></div><?php require APP_ROOT . '/views/layout/footer.php'; ?>

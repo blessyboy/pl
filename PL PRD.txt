@@ -1,0 +1,190 @@
+Product Requirements Document: Property Library CMS Rebuild
+Product: Property Library Ghana
+Website inspected: propertylibrarygh.com
+
+Purpose: Replace the current WordPress site with a custom CMS and public website built with Bootstrap CSS, PHP, and MySQL.
+Delivery approach: Build in modules, with the CMS foundation first and additional capabilities released incrementally.
+
+1. Executive summary
+Property Library is a Ghana-focused property and home-services platform. Its public site currently includes property listings for rent, agent profiles, handyman profiles, service information, contact enquiries, and a separate marketplace subdomain.
+
+The custom CMS should give staff a central place to manage the public site’s content and moderate user-submitted records. It should support property discovery and enquiries first, while leaving room for separate modules such as agents, handymen, and the marketplace.
+
+The public pages available to inspect show examples of stale and test content. The rebuild should provide moderation and content-management tools, but migration should include a review step so poor-quality records are not published automatically.
+
+2. Product goals
+- Replace WordPress as the system for managing Property Library’s public content.
+- Let visitors browse properties and contact Property Library about listings or services.
+- Let authorized staff manage listings, profiles, service pages, contact information, and enquiries.
+- Support incremental development, with each module usable before the next one is built.
+- Preserve search engine visibility where practical through stable URLs, metadata, and redirects.
+Out of scope for the initial release
+- Rebuilding the separate marketplace subdomain.
+- Online property transactions, rent collection, or payments.
+- A native mobile application.
+- Automated property ownership or agent-license verification.
+- A full customer relationship management system.
+
+3. Current site scope observed
+Publicly indexed pages indicate the following capabilities:
+- Property listing pages, including a Property For Rent page with price, location, property type, listing source, description, and featured status.
+- Agent directory profiles.
+- Handyman directory profiles with trade and location.
+- Service pages for land purchase assistance, building-project management, rental management, interior decoration, landscaping, and landlord or tenant listings.
+- Contact information and a service enquiry form.
+- A separate marketplace subdomain.
+The available public content includes old listings, malformed text, incomplete contact information, and test-looking directory entries. These should be considered migration candidates that require review.
+
+4. Users and roles
+Role	Main needs
+
+Visitor	Browse and search listings, view agents and services, submit enquiries
+Property owner or agent	Provide property information and request assistance; account-based self-service can be added later
+Handyman or service provider	Be discoverable in the relevant directory; profile submission can be added as a later module
+Content editor	Manage public pages, contact details, profiles, and approved listings
+Administrator	Manage staff access, settings, moderation, and audit history
+
+
+The first release should assume staff manage records through the CMS. Self-service listing submission is a later product decision.
+
+5. Recommended architecture
+Build a modular PHP application with server-rendered public pages and a separate, authenticated CMS area.
+- Frontend: Bootstrap-based responsive pages, with shared navigation, footer, forms, cards, and pagination components.
+- Backend: PHP application organized by feature modules, with shared authentication, validation, media, and database services.
+- Database: MySQL with relational tables for listings, users, enquiries, profiles, pages, and media.
+- CMS: Role-protected administration area for managing records and publishing content.
+- Media: Store uploaded images outside executable application code; save file metadata and references in MySQL.
+- Deployment: Serve the PHP application behind HTTPS, with secrets in environment configuration and regular database and media backups.
+
+Use parameterized database queries, server-side validation, CSRF protection, password hashing, and authorization checks on every CMS action. Keep PHP and MySQL versions within supported security lifetimes.
+
+Suggested module boundaries
+1. Core: authentication, staff roles, settings, audit log, shared media, navigation.
+2. Property listings: listing records, search, detail pages, featured status, moderation.
+3. Enquiries: contact and listing enquiries, status tracking, spam controls.
+4. Content pages: About, Services, Contact, and legal or informational pages.
+5. Directories: agent and handyman profiles.
+6. Optional later modules: owner/agent accounts, public listing submissions, marketplace integration.
+6. Data model outline
+
+The schema should support growth without forcing all content into generic WordPress-style fields.
+- users: staff identity, email, password hash, role, status, timestamps.
+- properties: title, slug, description, transaction type, property type, price, currency, price period, location fields, bedrooms, bathrooms, area, listing source, status, featured flag, owner or agent reference, timestamps.
+- property_media: property reference, stored path, alt text, sort order, primary-image flag.
+- agents: name, company, biography, contact details, profile image, status.
+- handymen: name, trade, city, area, contact details, profile image, status.
+- enquiries: enquiry type, related property or service, name, email, phone, message, consent state, status, timestamps.
+- pages: title, slug, body, metadata, publication status, timestamps.
+- services: title, slug, summary, body, image, status, sort order.
+- audit_logs: staff user, action, target record, timestamp, limited change metadata.
+Use foreign keys where appropriate, unique constraints for slugs and email addresses, and indexes for listing status, transaction type, location, property type, price, and publication date. Property price should include currency and a rental period where relevant; avoid treating sale prices and monthly rents as interchangeable.
+7. Initial release requirements
+Module 0: CMS foundation
+- Staff login and logout.
+- Role-based access for administrator and editor.
+- Secure session handling and password reset process.
+- Shared admin layout and navigation.
+- Media upload service with file-type and size validation.
+- Audit log for key content and account changes.
+- Basic site settings for contact details and social links.
+Module 1: Property listings
+Public
+- Browse active listings.
+- Separate rent and sale views.
+- Search and filter by keyword, location, property type, and price range.
+- View listing detail pages with images, description, key features, location, price, and enquiry action.
+- Paginate results and provide a clear empty state.
+- Display featured listings where configured.
+- Responsive layout usable on mobile and desktop.
+CMS
+- Create, view, edit, archive, and delete listings, subject to role permissions.
+- Set listing status: draft, pending review, published, rejected, archived.
+- Set transaction type, property type, currency, price period, and structured location.
+- Add, reorder, select a primary image, and remove listing images.
+- Mark or unmark a listing as featured.
+- Preview a listing before publication.
+- Record rejection reasons and show them to editors.
+Enquiries
+- Submit an enquiry from a listing detail page.
+- Validate required fields on the server.
+- Store the enquiry in the CMS for staff follow-up.
+- Provide clear success and error feedback without exposing internal errors.
+8. Functional requirements for later modules
+Service and contact pages
+- Staff can update service descriptions, page content, contact information, and branch details.
+- Visitors can submit a general enquiry and select a service of interest.
+- CMS users can view and update enquiry status.
+Agent and handyman directories
+- Staff can create, edit, publish, and archive profiles.
+- Visitors can browse profiles and filter by location and category.
+- Public submission forms, if desired, should create pending profiles for moderation rather than publishing directly.
+Owner and agent accounts
+This is a separate, higher-effort module. It would need registration, email verification, account recovery, ownership of listings, submission workflow, status notifications, and protections against spam and fraudulent listings. Confirm whether these accounts are required before implementation.
+Marketplace
+The marketplace currently runs on a separate subdomain. Treat it as a distinct integration or product module until its required scope, data, and operational ownership are confirmed.
+9. Non-functional requirements
+- Accessibility: Semantic HTML, labeled controls, keyboard access, visible focus, useful error messages, and meaningful image alt text.
+- Responsive behavior: Support narrow mobile screens through desktop widths.
+- Performance: Resize and optimize uploaded images; paginate listing results; avoid loading full-size image files in cards.
+- Security: HTTPS, prepared SQL statements, CSRF protection, output escaping, secure password hashing, least-privilege roles, rate limiting on public forms, and safe upload handling.
+- SEO: Human-readable slugs, page titles and descriptions, canonical URLs, sitemap, and redirect mapping for important existing URLs.
+- Reliability: Scheduled database and media backups, error logging, and documented restore steps.
+- Privacy: Collect only necessary enquiry information and define retention and access rules before launch.
+10. Acceptance criteria for the first feature module
+The property-listing module is ready for release when:
+1. Staff can create and update a listing without editing database records directly.
+2. Draft and pending listings do not appear in public search.
+3. Published listings appear in the correct rent or sale view and detail page.
+4. Search and filters work together and preserve selected criteria through pagination.
+5. Invalid or oversized image uploads are rejected with a clear message.
+6. Public enquiries are stored and visible to authorized staff.
+7. Forms provide accessible validation and success feedback.
+8. Listing pages work on mobile and desktop and expose meaningful page titles and URLs.
+9. Existing URL redirects are prepared for the pages chosen for migration.
+10. A staff member can archive a listing and remove it from public results without deleting its enquiry history.
+11. Migration plan
+1. Inventory WordPress content types, plugins, URLs, media, and user roles.
+2. Export properties, pages, profiles, and media.
+3. Map WordPress fields to the new schema and identify missing or malformed values.
+4. Import a test dataset into a staging environment.
+5. Review records with staff; exclude or correct obsolete and test content.
+6. Validate images, links, slugs, and representative listing pages.
+7. Prepare redirects for high-value existing URLs.
+8. Run a final content delta import and switch traffic after acceptance.
+Do not assume the indexed pages capture all WordPress functionality. Plugin-dependent workflows, account behavior, and private admin capabilities require a separate inventory before implementation.
+12. Delivery phases
+Phase	Scope	Release outcome
+0. Discovery	WordPress inventory, requirements confirmation, content and URL mapping	Confirmed migration and module backlog
+1. Foundation	PHP project structure, MySQL schema, staff authentication, roles, media, settings	Secure CMS shell
+2. Property listings	Listing CMS, public browse/detail/search, enquiries	First usable public release
+3. Content and contact	Service pages, general enquiries, contact details	Editable company information
+4. Directories	Agent and handyman profiles, filters, moderation	Managed provider directories
+5. Accounts and integrations	Owner/agent submissions, notifications, optional marketplace connection	Expanded platform capabilities
+
+
+13. Decisions to confirm before implementation
+These decisions do not prevent drafting the PRD, but should be resolved before their dependent modules begin:
+- Whether the initial listing module is staff-managed only or includes owner/agent accounts.
+- Whether sale and rental listings use a fixed set of currencies and rental periods.
+- Whether enquiry notifications should be sent by email, WhatsApp, or both.
+- Whether the marketplace remains separate or is included in the CMS migration.
+- Which existing URLs and content are authoritative for migration.
+
+
+Basic information: price, price unit (none, thousand, million, billion), before/after price labels, price-on-call, floor and land area, rooms, bedrooms, bathrooms, garages, garage size, year built, and property ID.
+Additional fields: repeatable title/value pairs.
+Location: a dedicated location section, with property classification by province/state, city/town, neighborhood, and country.
+Media and attachments: featured image, gallery images, floor plans, file attachments, property video, and virtual tour.
+Agent and notes: agent assignment and a private note field.
+Publishing and classification: draft/publish controls, author, property type, status/source (agent, landlord, or Property Library), features, labels (leasing, rent, sale, short-term rental), and featured flag.
+Discussion: comments and trackbacks can be configured; the new system should decide explicitly whether public comments are needed for property listings.
+
+Inspection limitation
+The site was not directly accessible through the browser inspection tool, so this PRD uses publicly indexed pages and search results. Some pages or functionality may not have been visible. The WordPress admin, plugin configuration, and complete content inventory were not inspected.
+Sources
+- Property For Rent
+- Our Services
+- Contact
+- Agents
+- Handyman
+- Marketplace subdomain

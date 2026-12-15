@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Browse property listings across Ghana with Property Library.">
+  <title><?= e($title ?? 'Property Library') ?> | Property Library</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+  <link href="/assets/app.css" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg bg-white border-bottom"><div class="container py-2">
+  <a class="navbar-brand text-success" href="/">Property Library</a>
+  <div class="ms-auto d-flex gap-3 align-items-center"><a class="link-dark text-decoration-none" href="/?transaction_type=sale">Buy</a><a class="link-dark text-decoration-none" href="/?transaction_type=rent">Rent</a><a class="btn btn-outline-success btn-sm" href="/admin/login">Staff login</a></div>
+</div></nav>
+<main>
