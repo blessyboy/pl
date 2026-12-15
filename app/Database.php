@@ -11,11 +11,11 @@ final class Database
             return self::$connection;
         }
 
-        $host = getenv('DB_HOST') ?: '127.0.0.1';
-        $port = getenv('DB_PORT') ?: '3306';
-        $name = getenv('DB_NAME') ?: 'property_library';
-        $user = getenv('DB_USER') ?: 'root';
-        $password = getenv('DB_PASSWORD') ?: '';
+        $host = app_env('DB_HOST', '127.0.0.1');
+        $port = app_env('DB_PORT', '3306');
+        $name = app_env('DB_NAME', 'property_library');
+        $user = app_env('DB_USER', 'root');
+        $password = app_env('DB_PASSWORD', '');
         $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
 
         self::$connection = new PDO($dsn, $user, $password, [

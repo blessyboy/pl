@@ -34,7 +34,7 @@ final class Auth
     public static function loginRateLimited(string $ip, string $email): bool
     {
         $query = Database::connection()->prepare('SELECT SUM(ip_hash = :ip_hash) AS ip_attempts, SUM(email_hash = :email_hash) AS email_attempts FROM admin_login_attempts WHERE created_at >= (NOW() - INTERVAL 15 MINUTE) AND (ip_hash = :ip_match OR email_hash = :email_match)');
-        $secret = (string)(getenv('APP_SECRET') ?: 'development-only-change-me');
+        $secret = (string)app_env('APP_SECRET', 'development-only-change-me');
         $ipHash = hash_hmac('sha256', $ip, $secret);
         $emailHash = hash_hmac('sha256', mb_strtolower(trim($email)), $secret);
         $query->execute(['ip_hash'=>$ipHash,'email_hash'=>$emailHash,'ip_match'=>$ipHash,'email_match'=>$emailHash]);
@@ -44,7 +44,7 @@ final class Auth
 
     public static function recordLoginFailure(string $ip, string $email): void
     {
-        $secret = (string)(getenv('APP_SECRET') ?: 'development-only-change-me');
+        $secret = (string)app_env('APP_SECRET', 'development-only-change-me');
         $query = Database::connection()->prepare('INSERT INTO admin_login_attempts (ip_hash, email_hash) VALUES (:ip_hash, :email_hash)');
         $query->execute([
             'ip_hash'=>hash_hmac('sha256', $ip, $secret),
@@ -54,7 +54,7 @@ final class Auth
 
     public static function clearLoginFailures(string $ip, string $email): void
     {
-        $secret = (string)(getenv('APP_SECRET') ?: 'development-only-change-me');
+        $secret = (string)app_env('APP_SECRET', 'development-only-change-me');
         $query = Database::connection()->prepare('DELETE FROM admin_login_attempts WHERE ip_hash = :ip_hash OR email_hash = :email_hash');
         $query->execute([
             'ip_hash'=>hash_hmac('sha256', $ip, $secret),

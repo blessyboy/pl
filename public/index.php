@@ -5,6 +5,7 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 
 $db = Database::connection();
 $properties = new PropertyRepository($db);
+$media = new MediaRepository($db);
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $path = rtrim($path, '/') ?: '/';
@@ -15,6 +16,12 @@ function render(string $template, array $data = []): void
     require APP_ROOT . '/views/' . $template . '.php';
 }
 
+function formString(array $input, string $key, int $limit = 5000, string $default = ''): string
+{
+    $value = $input[$key] ?? $default;
+    return is_string($value) ? mb_substr(trim($value), 0, $limit) : $default;
+}
+
 function propertyFormData(array $input): array
 {
     $allowedTypes = ['Apartment','Bar','Cafe','Car Wash','Casino','Container','Farm','Guest House','House','Land','Office','Shop','Villa','Other'];
@@ -23,13 +30,13 @@ function propertyFormData(array $input): array
     $allowedStatus = ['draft','published','archived'];
     $priceUnit = $input['price_unit'] ?? 'none';
     if (!in_array($priceUnit, ['none','thousand','million','billion'], true)) $priceUnit = 'none';
-    $title = trim((string)($input['title'] ?? ''));
-    $description = trim((string)($input['description'] ?? ''));
-    $type = (string)($input['property_type'] ?? '');
-    $transaction = (string)($input['transaction_type'] ?? '');
-    $source = (string)($input['listing_source'] ?? 'property_library');
-    $status = (string)($input['publication_status'] ?? 'draft');
-    $price = trim((string)($input['price'] ?? ''));
+    $title = formString($input, 'title', 180);
+    $description = formString($input, 'description', 50000);
+    $type = formString($input, 'property_type', 80);
+    $transaction = formString($input, 'transaction_type', 30);
+    $source = formString($input, 'listing_source', 30, 'property_library');
+    $status = formString($input, 'publication_status', 20, 'draft');
+    $price = formString($input, 'price', 32);
     $errors = [];
     if ($title === '' || mb_strlen($title) > 180) $errors[] = 'Enter a title of 1 to 180 characters.';
     if ($description === '') $errors[] = 'Enter a description.';
@@ -40,7 +47,7 @@ function propertyFormData(array $input): array
     if ($price !== '' && (!is_numeric($price) || (float)$price < 0)) $errors[] = 'Price must be a positive number.';
     $numericFields = ['size_sqft','land_area_sqft','rooms','bedrooms','bathrooms','garages','year_built'];
     foreach ($numericFields as $key) {
-        $v = trim((string)($input[$key] ?? ''));
+        $v = formString($input, $key, 20);
         if ($v !== '' && (!is_numeric($v) || (float)$v < 0)) $errors[] = 'Area, room and year values must be positive numbers.';
         if (in_array($key, ['rooms','bedrooms','bathrooms','garages','year_built'], true) && $v !== '' && filter_var($v, FILTER_VALIDATE_INT) === false) $errors[] = 'Room counts and year built must be whole numbers.';
         $input[$key] = $v;
@@ -50,55 +57,82 @@ function propertyFormData(array $input): array
     $labels = is_array($input['detail_title'] ?? null) ? $input['detail_title'] : [];
     $values = is_array($input['detail_value'] ?? null) ? $input['detail_value'] : [];
     foreach ($labels as $i => $label) {
-        $value = trim((string)($values[$i] ?? ''));
-        $label = trim((string)$label);
+        $value = is_string($values[$i] ?? null) ? trim($values[$i]) : '';
+        $label = is_string($label) ? trim($label) : '';
         if ($label !== '' && $value !== '') $details[] = ['title' => mb_substr($label, 0, 100), 'value' => mb_substr($value, 0, 250)];
     }
-    $featureInput = trim((string)($input['features'] ?? ''));
-    $features = array_values(array_unique(array_filter(array_map('trim', explode(',', $featureInput)), static fn($v) => $v !== '')));
+    $featureInput = formString($input, 'features', 5000);
+    $features = array_values(array_unique(array_filter(array_map(static fn($v) => mb_substr(trim($v), 0, 100), explode(',', $featureInput)), static fn($v) => $v !== '')));
+    $pricePeriod = formString($input, 'price_period', 30);
+    if (!in_array($pricePeriod, ['', 'month', 'week', 'day', 'year'], true)) $pricePeriod = '';
     return [[
         'title' => $title, 'description' => $description, 'transaction_type' => $transaction,
         'property_type' => $type, 'listing_source' => $source, 'publication_status' => $status,
         'price' => $price, 'currency' => 'GHS',
         'price_unit' => $priceUnit,
-        'price_period' => trim((string)($input['price_period'] ?? '')),
-        'before_price_label' => trim((string)($input['before_price_label'] ?? '')),
-        'after_price_label' => trim((string)($input['after_price_label'] ?? '')),
+        'price_period' => $pricePeriod,
+        'before_price_label' => formString($input, 'before_price_label', 80),
+        'after_price_label' => formString($input, 'after_price_label', 80),
         'price_on_call' => isset($input['price_on_call']) ? 1 : 0,
-        'province' => trim((string)($input['province'] ?? '')), 'city' => trim((string)($input['city'] ?? '')),
-        'neighborhood' => trim((string)($input['neighborhood'] ?? '')), 'country' => trim((string)($input['country'] ?? 'Ghana')),
+        'province' => formString($input, 'province', 100), 'city' => formString($input, 'city', 100),
+        'neighborhood' => formString($input, 'neighborhood', 120), 'country' => formString($input, 'country', 100, 'Ghana'),
         'size_sqft' => $input['size_sqft'], 'land_area_sqft' => $input['land_area_sqft'],
         'rooms' => $input['rooms'], 'bedrooms' => $input['bedrooms'], 'bathrooms' => $input['bathrooms'],
-        'garages' => $input['garages'], 'year_built' => $input['year_built'], 'property_id' => trim((string)($input['property_id'] ?? '')),
+        'garages' => $input['garages'], 'year_built' => $input['year_built'], 'property_id' => formString($input, 'property_id', 80),
         'additional_details' => $details, 'features' => array_slice($features, 0, 50),
         'featured' => isset($input['featured']) ? 1 : 0,
     ], $errors];
 }
 
 if ($path === '/' && $method === 'GET') {
+    $transactionType = formString($_GET, 'transaction_type', 30);
+    if (!in_array($transactionType, ['', 'sale', 'rent', 'lease', 'short_term_rental'], true)) $transactionType = '';
+    $propertyType = formString($_GET, 'property_type', 80);
+    if (!in_array($propertyType, ['', 'Apartment', 'Bar', 'Cafe', 'Car Wash', 'Casino', 'Container', 'Farm', 'Guest House', 'House', 'Land', 'Office', 'Shop', 'Villa', 'Other'], true)) $propertyType = '';
+    $minPrice = formString($_GET, 'min_price', 32);
+    $maxPrice = formString($_GET, 'max_price', 32);
+    if ($minPrice !== '' && !preg_match('/^\d{1,13}(?:\.\d{1,2})?$/', $minPrice)) $minPrice = '';
+    if ($maxPrice !== '' && !preg_match('/^\d{1,13}(?:\.\d{1,2})?$/', $maxPrice)) $maxPrice = '';
     $filters = [
-        'q' => mb_substr(trim((string)($_GET['q'] ?? '')), 0, 120), 'location' => mb_substr(trim((string)($_GET['location'] ?? '')), 0, 100),
-        'transaction_type' => (string)($_GET['transaction_type'] ?? ''), 'property_type' => (string)($_GET['property_type'] ?? ''),
-        'min_price' => trim((string)($_GET['min_price'] ?? '')), 'max_price' => trim((string)($_GET['max_price'] ?? '')),
+        'q' => formString($_GET, 'q', 120), 'location' => formString($_GET, 'location', 100),
+        'transaction_type' => $transactionType, 'property_type' => $propertyType,
+        'min_price' => $minPrice, 'max_price' => $maxPrice,
     ];
-    $page = min(10000, max(1, (int)($_GET['page'] ?? 1)));
-    $items = $properties->search($filters, true, 13, ($page - 1) * 12);
-    $hasNext = count($items) > 12;
-    $items = array_slice($items, 0, 12);
-    render('catalog', ['items' => $items, 'filters' => $filters, 'page' => $page, 'hasNext' => $hasNext]);
+    $totalCount = $properties->countMatching($filters, true);
+    $totalPages = max(1, (int)ceil($totalCount / 12));
+    $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+    $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
+    $items = $properties->search($filters, true, 12, ($page - 1) * 12);
+    $queryParams = array_filter($filters, static fn($value) => $value !== '');
+    render('catalog', ['items' => $items, 'filters' => $filters, 'page' => $page, 'totalPages' => $totalPages, 'totalCount' => $totalCount, 'queryParams' => $queryParams]);
     exit;
+}
+
+if (preg_match('#^/media/(\d+)$#', $path, $match) && $method === 'GET') {
+    $mediaItem = $media->findForDelivery((int)$match[1]);
+    if (!$mediaItem) { http_response_code(404); exit; }
+    if ($mediaItem['publication_status'] !== 'published') Auth::requireStaff();
+    $media->deliver($mediaItem);
 }
 
 if (preg_match('#^/property/([a-z0-9-]+)$#', $path, $match) && $method === 'GET') {
     $property = $properties->findBySlug($match[1]);
     if (!$property) { http_response_code(404); render('not-found'); exit; }
-    render('property', ['property' => $property]);
+    render('property', ['property' => $property, 'images' => $media->forProperty((int)$property['id'])]);
     exit;
 }
 
 if ($path === '/enquiry' && $method === 'POST') {
     verify_csrf();
     $propertyId = filter_input(INPUT_POST, 'property_id', FILTER_VALIDATE_INT) ?: null;
+    if ($propertyId !== null) {
+        $relatedProperty = $properties->findById($propertyId);
+        if (!$relatedProperty || $relatedProperty['publication_status'] !== 'published') {
+            http_response_code(404);
+            render('not-found');
+            exit;
+        }
+    }
     $name = trim((string)($_POST['name'] ?? ''));
     $email = trim((string)($_POST['email'] ?? ''));
     $phone = trim((string)($_POST['phone'] ?? ''));
@@ -156,26 +190,111 @@ if (str_starts_with($path, '/admin/')) {
         render('admin/properties', ['items' => $items, 'staff' => $staff]); exit;
     }
     if ($path === '/admin/enquiries' && $method === 'GET') {
-        $items = $db->query('SELECT e.*, p.title AS property_title FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id ORDER BY e.created_at DESC LIMIT 100')->fetchAll();
-        render('admin/enquiries', ['items' => $items, 'staff' => $staff]); exit;
+        $allowedStatuses = ['new', 'in_progress', 'resolved', 'spam'];
+        $statusFilter = (string)($_GET['status'] ?? '');
+        if (!in_array($statusFilter, $allowedStatuses, true)) $statusFilter = '';
+        $sql = 'SELECT e.*, p.title AS property_title FROM enquiries e LEFT JOIN properties p ON p.id = e.property_id';
+        if ($statusFilter !== '') $sql .= ' WHERE e.status = :status';
+        $sql .= ' ORDER BY e.created_at DESC LIMIT 100';
+        $query = $db->prepare($sql);
+        if ($statusFilter !== '') $query->bindValue(':status', $statusFilter);
+        $query->execute();
+        $items = $query->fetchAll();
+        render('admin/enquiries', ['items' => $items, 'statusFilter' => $statusFilter, 'staff' => $staff]); exit;
+    }
+    if (preg_match('#^/admin/enquiries/(\d+)/status$#', $path, $match) && $method === 'POST') {
+        verify_csrf();
+        $status = formString($_POST, 'status', 30);
+        if (!in_array($status, ['new', 'in_progress', 'resolved', 'spam'], true)) {
+            flash('error', 'Choose a valid enquiry status.');
+        } else {
+            $exists = $db->prepare('SELECT 1 FROM enquiries WHERE id = :id LIMIT 1');
+            $exists->execute(['id' => (int)$match[1]]);
+            if (!$exists->fetchColumn()) {
+                flash('error', 'Enquiry was not found.');
+            } else {
+                $update = $db->prepare('UPDATE enquiries SET status = :status WHERE id = :id');
+                $update->execute(['status' => $status, 'id' => (int)$match[1]]);
+                flash('success', 'Enquiry status updated.');
+            }
+        }
+        $returnStatus = formString($_POST, 'return_status', 30);
+        $suffix = in_array($returnStatus, ['new', 'in_progress', 'resolved', 'spam'], true) ? '?status=' . rawurlencode($returnStatus) : '';
+        redirect('/admin/enquiries' . $suffix);
     }
     if ($path === '/admin/properties/new' && $method === 'GET') {
-        render('admin/property-form', ['property' => [], 'errors' => [], 'staff' => $staff]); exit;
+        render('admin/property-form', ['property' => [], 'media' => [], 'errors' => [], 'staff' => $staff]); exit;
     }
     if ($path === '/admin/properties' && $method === 'POST') {
-        verify_csrf(); [$data, $errors] = propertyFormData($_POST);
-        if ($errors) { render('admin/property-form', ['property' => $_POST, 'errors' => $errors, 'staff' => $staff]); exit; }
-        $properties->save($data, $staff['id']); flash('success', 'Property created.'); redirect('/admin/properties');
+        verify_csrf();
+        [$data, $errors] = propertyFormData($_POST);
+        [$uploads, $uploadErrors] = $media->prepareUploads($_FILES);
+        $errors = array_merge($errors, $uploadErrors);
+        $primaryValue = formString($_POST, 'primary_media_id', 20);
+        $selectedPrimary = $primaryValue === '' ? null : filter_var($primaryValue, FILTER_VALIDATE_INT);
+        if ($primaryValue !== '' && $selectedPrimary === false) $errors[] = 'Choose a valid featured image.';
+        if ($errors) { render('admin/property-form', ['property' => $_POST, 'media' => [], 'errors' => $errors, 'staff' => $staff]); exit; }
+        $storedKeys = [];
+        try {
+            $db->beginTransaction();
+            $propertyId = $properties->save($data, $staff['id']);
+            $storedKeys = $media->saveUploads($propertyId, $uploads, $data['title'], $selectedPrimary ?: null);
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            $media->deleteStoredFiles($storedKeys);
+            error_log('Property create failed: ' . $error->getMessage());
+            $errors[] = 'The property could not be saved. Please review the details and try again.';
+            render('admin/property-form', ['property' => $_POST, 'media' => [], 'errors' => $errors, 'staff' => $staff]); exit;
+        }
+        flash('success', 'Property created.'); redirect('/admin/properties');
     }
     if (preg_match('#^/admin/properties/(\d+)/edit$#', $path, $match) && $method === 'GET') {
         $property = $properties->findById((int)$match[1]);
         if (!$property) { http_response_code(404); render('not-found'); exit; }
-        render('admin/property-form', ['property' => $property, 'errors' => [], 'staff' => $staff]); exit;
+        render('admin/property-form', ['property' => $property, 'media' => $media->forProperty((int)$property['id']), 'errors' => [], 'staff' => $staff]); exit;
+    }
+    if (preg_match('#^/admin/properties/(\d+)/media/(\d+)/delete$#', $path, $match) && $method === 'POST') {
+        verify_csrf();
+        $propertyId = (int)$match[1];
+        $property = $properties->findById($propertyId);
+        if (!$property || !$media->remove((int)$match[2], $propertyId)) { http_response_code(404); render('not-found'); exit; }
+        flash('success', 'Image removed.');
+        redirect('/admin/properties/' . $propertyId . '/edit');
     }
     if (preg_match('#^/admin/properties/(\d+)/edit$#', $path, $match) && $method === 'POST') {
-        verify_csrf(); [$data, $errors] = propertyFormData($_POST);
-        if ($errors) { render('admin/property-form', ['property' => array_merge($_POST,['id'=>(int)$match[1]]), 'errors' => $errors, 'staff' => $staff]); exit; }
-        $properties->save($data, $staff['id'], (int)$match[1]); flash('success', 'Property updated.'); redirect('/admin/properties');
+        verify_csrf();
+        $propertyId = (int)$match[1];
+        $existing = $properties->findById($propertyId);
+        if (!$existing) { http_response_code(404); render('not-found'); exit; }
+        [$data, $errors] = propertyFormData($_POST);
+        [$uploads, $uploadErrors] = $media->prepareUploads($_FILES);
+        $errors = array_merge($errors, $uploadErrors);
+        $primaryValue = formString($_POST, 'primary_media_id', 20);
+        $selectedPrimary = $primaryValue === '' ? null : filter_var($primaryValue, FILTER_VALIDATE_INT);
+        if ($primaryValue !== '' && $selectedPrimary === false) $errors[] = 'Choose a valid featured image.';
+        $formProperty = array_merge($_POST, ['id' => $propertyId]);
+        $deleteMediaId = filter_var($_POST['delete_media_id'] ?? null, FILTER_VALIDATE_INT);
+        if ($deleteMediaId !== false && $deleteMediaId !== null) {
+            if (!$media->remove($deleteMediaId, $propertyId)) { http_response_code(404); render('not-found'); exit; }
+            flash('success', 'Image removed.');
+            redirect('/admin/properties/' . $propertyId . '/edit');
+        }
+        if ($errors) { render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit; }
+        $storedKeys = [];
+        try {
+            $db->beginTransaction();
+            $properties->save($data, $staff['id'], $propertyId);
+            $storedKeys = $media->saveUploads($propertyId, $uploads, $data['title'], $selectedPrimary ?: null);
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            $media->deleteStoredFiles($storedKeys);
+            error_log('Property update failed: ' . $error->getMessage());
+            $errors[] = 'The property could not be saved. Please review the details and try again.';
+            render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit;
+        }
+        flash('success', 'Property updated.'); redirect('/admin/properties');
     }
 }
 

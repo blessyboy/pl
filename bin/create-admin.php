@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+require dirname(__DIR__) . '/app/helpers.php';
 require dirname(__DIR__) . '/app/Database.php';
 
 if (PHP_SAPI !== 'cli') {

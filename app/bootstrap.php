@@ -2,8 +2,11 @@
 declare(strict_types=1);
 
 define('APP_ROOT', dirname(__DIR__));
-define('APP_ENV', getenv('APP_ENV') ?: 'development');
-if (APP_ENV === 'production' && strlen((string)getenv('APP_SECRET')) < 32) {
+require_once APP_ROOT . '/app/helpers.php';
+load_local_environment(APP_ROOT . '/.env');
+
+define('APP_ENV', app_env('APP_ENV', 'development'));
+if (APP_ENV === 'production' && strlen((string)app_env('APP_SECRET')) < 32) {
     http_response_code(500);
     exit('Application secret is not configured.');
 }
@@ -13,12 +16,20 @@ if (APP_ENV === 'production') {
     ini_set('log_errors', '1');
 }
 
-require_once APP_ROOT . '/app/helpers.php';
 require_once APP_ROOT . '/app/Database.php';
 require_once APP_ROOT . '/app/Auth.php';
 require_once APP_ROOT . '/app/PropertyRepository.php';
+require_once APP_ROOT . '/app/MediaRepository.php';
 
 session_name('pl_session');
+$sessionPath = app_env('SESSION_SAVE_PATH', APP_ROOT . '/var/sessions');
+if (!is_dir($sessionPath) && !mkdir($sessionPath, 0700, true) && !is_dir($sessionPath)) {
+    throw new RuntimeException('Could not create the session storage directory.');
+}
+if (!is_writable($sessionPath)) {
+    throw new RuntimeException('The session storage directory is not writable by PHP.');
+}
+ini_set('session.save_path', $sessionPath);
 session_set_cookie_params([
     'lifetime' => 0,
     'path' => '/',

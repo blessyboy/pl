@@ -7,41 +7,8 @@ final class PropertyRepository
 
     public function search(array $filters = [], bool $publishedOnly = true, int $limit = 24, int $offset = 0): array
     {
-        $where = [];
-        $params = [];
-        if ($publishedOnly) {
-            $where[] = "p.publication_status = 'published'";
-        } elseif (!empty($filters['status'])) {
-            $where[] = 'p.publication_status = :status';
-            $params['status'] = $filters['status'];
-        }
-        foreach (['transaction_type' => 'transaction_type', 'property_type' => 'property_type'] as $key => $column) {
-            if (!empty($filters[$key])) {
-                $where[] = "p.{$column} = :{$key}";
-                $params[$key] = $filters[$key];
-            }
-        }
-        if (!empty($filters['location'])) {
-            $where[] = '(p.city LIKE :city_location OR p.neighborhood LIKE :neighborhood_location OR p.province LIKE :province_location)';
-            $params['city_location'] = '%' . $filters['location'] . '%';
-            $params['neighborhood_location'] = '%' . $filters['location'] . '%';
-            $params['province_location'] = '%' . $filters['location'] . '%';
-        }
-        if (!empty($filters['q'])) {
-            $where[] = '(p.title LIKE :title_query OR p.description LIKE :description_query OR p.property_id LIKE :id_query)';
-            $params['title_query'] = '%' . $filters['q'] . '%';
-            $params['description_query'] = '%' . $filters['q'] . '%';
-            $params['id_query'] = '%' . $filters['q'] . '%';
-        }
-        if (isset($filters['min_price']) && $filters['min_price'] !== '') {
-            $where[] = "(p.price * CASE p.price_unit WHEN 'thousand' THEN 1000 WHEN 'million' THEN 1000000 WHEN 'billion' THEN 1000000000 ELSE 1 END) >= :min_price";
-            $params['min_price'] = (float) $filters['min_price'];
-        }
-        if (isset($filters['max_price']) && $filters['max_price'] !== '') {
-            $where[] = "(p.price * CASE p.price_unit WHEN 'thousand' THEN 1000 WHEN 'million' THEN 1000000 WHEN 'billion' THEN 1000000000 ELSE 1 END) <= :max_price";
-            $params['max_price'] = (float) $filters['max_price'];
-        }
-        $sql = 'SELECT p.* FROM properties p' . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY p.featured DESC, p.published_at DESC, p.id DESC LIMIT :limit OFFSET :offset';
+        [$where, $params] = $this->buildWhere($filters, $publishedOnly);
+        $sql = "SELECT p.*, (SELECT m.id FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_media_id FROM properties p" . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY p.featured DESC, p.published_at DESC, p.id DESC LIMIT :limit OFFSET :offset';
         $query = $this->db->prepare($sql);
         foreach ($params as $key => $value) {
             $query->bindValue(':' . $key, $value);
@@ -52,9 +19,18 @@ final class PropertyRepository
         return $query->fetchAll();
     }
 
+    public function countMatching(array $filters = [], bool $publishedOnly = true): int
+    {
+        [$where, $params] = $this->buildWhere($filters, $publishedOnly);
+        $sql = 'SELECT COUNT(*) FROM properties p' . ($where ? ' WHERE ' . implode(' AND ', $where) : '');
+        $query = $this->db->prepare($sql);
+        $query->execute($params);
+        return (int)$query->fetchColumn();
+    }
+
     public function findBySlug(string $slug, bool $publishedOnly = true): ?array
     {
-        $sql = 'SELECT p.* FROM properties p WHERE p.slug = :slug' . ($publishedOnly ? " AND p.publication_status = 'published'" : '') . ' LIMIT 1';
+        $sql = "SELECT p.*, (SELECT m.id FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_media_id FROM properties p WHERE p.slug = :slug" . ($publishedOnly ? " AND p.publication_status = 'published'" : '') . ' LIMIT 1';
         $query = $this->db->prepare($sql);
         $query->execute(['slug' => $slug]);
         $property = $query->fetch();
@@ -150,5 +126,42 @@ final class PropertyRepository
             $property[$field] = is_array($decoded) ? $decoded : [];
         }
         return $property;
+    }
+
+    private function buildWhere(array $filters, bool $publishedOnly): array
+    {
+        $where = [];
+        $params = [];
+        if ($publishedOnly) {
+            $where[] = "p.publication_status = 'published'";
+        } elseif (!empty($filters['status'])) {
+            $where[] = 'p.publication_status = :status';
+            $params['status'] = $filters['status'];
+        }
+        foreach (['transaction_type' => 'transaction_type', 'property_type' => 'property_type'] as $key => $column) {
+            if (!empty($filters[$key])) {
+                $where[] = "p.{$column} = :{$key}";
+                $params[$key] = $filters[$key];
+            }
+        }
+        if (!empty($filters['location'])) {
+            $where[] = '(p.city LIKE :city_location OR p.neighborhood LIKE :neighborhood_location OR p.province LIKE :province_location)';
+            $params['city_location'] = '%' . $filters['location'] . '%';
+            $params['neighborhood_location'] = '%' . $filters['location'] . '%';
+            $params['province_location'] = '%' . $filters['location'] . '%';
+        }
+        if (!empty($filters['q'])) {
+            $where[] = '(p.title LIKE :title_query OR p.description LIKE :description_query OR p.property_id LIKE :id_query)';
+            $params['title_query'] = '%' . $filters['q'] . '%';
+            $params['description_query'] = '%' . $filters['q'] . '%';
+            $params['id_query'] = '%' . $filters['q'] . '%';
+        }
+        foreach (['min_price' => '>=', 'max_price' => '<='] as $key => $operator) {
+            if (isset($filters[$key]) && $filters[$key] !== '') {
+                $where[] = "(p.price * CASE p.price_unit WHEN 'thousand' THEN 1000 WHEN 'million' THEN 1000000 WHEN 'billion' THEN 1000000000 ELSE 1 END) {$operator} :{$key}";
+                $params[$key] = (float)$filters[$key];
+            }
+        }
+        return [$where, $params];
     }
 }

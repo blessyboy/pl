@@ -1,0 +1,296 @@
+<?php
+declare(strict_types=1);
+
+final class MediaRepository
+{
+    private const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+    private const MAX_GALLERY_FILES = 20;
+    private const MAX_IMAGE_PIXELS = 10_000_000;
+    private const OUTPUT_MAX_WIDTH = 1920;
+    private const OUTPUT_MAX_HEIGHT = 1440;
+
+    public function __construct(private readonly PDO $db) {}
+
+    public function prepareUploads(array $files): array
+    {
+        $uploads = [];
+        $errors = [];
+        $featured = $files['featured_image'] ?? null;
+        if (is_array($featured) && isset($featured['error']) && (int)$featured['error'] !== UPLOAD_ERR_NO_FILE) {
+            $item = $this->inspectUpload($featured, 'featured', $errors);
+            if ($item) $uploads[] = $item;
+        }
+
+        $gallery = $files['gallery_images'] ?? null;
+        if (is_array($gallery) && isset($gallery['name']) && is_array($gallery['name'])) {
+            $count = count($gallery['name']);
+            if ($count > self::MAX_GALLERY_FILES) {
+                $errors[] = 'Upload no more than ' . self::MAX_GALLERY_FILES . ' gallery images at once.';
+            } else {
+                for ($index = 0; $index < $count; $index++) {
+                    $file = [
+                        'name' => $gallery['name'][$index] ?? '',
+                        'type' => $gallery['type'][$index] ?? '',
+                        'tmp_name' => $gallery['tmp_name'][$index] ?? '',
+                        'error' => $gallery['error'][$index] ?? UPLOAD_ERR_NO_FILE,
+                        'size' => $gallery['size'][$index] ?? 0,
+                    ];
+                    if ((int)$file['error'] === UPLOAD_ERR_NO_FILE) continue;
+                    $item = $this->inspectUpload($file, 'gallery', $errors);
+                    if ($item) $uploads[] = $item;
+                }
+            }
+        }
+        return [$uploads, $errors];
+    }
+
+    public function forProperty(int $propertyId): array
+    {
+        $query = $this->db->prepare("SELECT id, property_id, media_type, original_name, mime_type, file_size, alt_text, sort_order FROM property_media WHERE property_id = :property_id AND media_type IN ('featured','gallery') ORDER BY CASE WHEN media_type = 'featured' THEN 0 ELSE 1 END, sort_order, id");
+        $query->execute(['property_id' => $propertyId]);
+        return $query->fetchAll();
+    }
+
+    public function saveUploads(int $propertyId, array $uploads, string $altText, ?int $selectedPrimaryId): array
+    {
+        $storedKeys = [];
+        try {
+            $primaryId = null;
+            foreach ($uploads as $upload) {
+                $mediaType = $upload['media_type'];
+                if ($mediaType === 'featured') {
+                    $this->demoteFeatured($propertyId);
+                }
+                $stored = $this->storeWebp($propertyId, $upload);
+                $storedKeys[] = $stored['storage_key'];
+                $sortOrder = $this->nextSortOrder($propertyId);
+                $query = $this->db->prepare('INSERT INTO property_media (property_id, media_type, storage_key, original_name, mime_type, file_size, alt_text, sort_order) VALUES (:property_id, :media_type, :storage_key, :original_name, :mime_type, :file_size, :alt_text, :sort_order)');
+                $query->execute([
+                    'property_id' => $propertyId,
+                    'media_type' => $mediaType,
+                    'storage_key' => $stored['storage_key'],
+                    'original_name' => mb_substr($upload['original_name'], 0, 255),
+                    'mime_type' => 'image/webp',
+                    'file_size' => $stored['file_size'],
+                    'alt_text' => mb_substr(trim($altText), 0, 255),
+                    'sort_order' => $sortOrder,
+                ]);
+                if ($mediaType === 'featured') $primaryId = (int)$this->db->lastInsertId();
+            }
+
+            if ($primaryId === null && $selectedPrimaryId !== null) {
+                $check = $this->db->prepare("SELECT id FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery') LIMIT 1");
+                $check->execute(['id' => $selectedPrimaryId, 'property_id' => $propertyId]);
+                if (!$check->fetchColumn()) {
+                    throw new RuntimeException('Choose a valid image for the featured photo.');
+                }
+                $this->demoteFeatured($propertyId);
+                $promote = $this->db->prepare("UPDATE property_media SET media_type = 'featured' WHERE id = :id AND property_id = :property_id");
+                $promote->execute(['id' => $selectedPrimaryId, 'property_id' => $propertyId]);
+            }
+            return $storedKeys;
+        } catch (Throwable $error) {
+            $this->deleteStoredFiles($storedKeys);
+            throw $error;
+        }
+    }
+
+    public function findForDelivery(int $mediaId): ?array
+    {
+        $query = $this->db->prepare('SELECT m.id, m.storage_key, m.mime_type, m.file_size, p.publication_status FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = :id AND m.media_type IN (\'featured\', \'gallery\') LIMIT 1');
+        $query->execute(['id' => $mediaId]);
+        $media = $query->fetch();
+        return $media ?: null;
+    }
+
+    public function remove(int $mediaId, int $propertyId): bool
+    {
+        $query = $this->db->prepare("SELECT storage_key FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery') LIMIT 1");
+        $query->execute(['id' => $mediaId, 'property_id' => $propertyId]);
+        $storageKey = $query->fetchColumn();
+        if (!is_string($storageKey)) return false;
+
+        $delete = $this->db->prepare('DELETE FROM property_media WHERE id = :id AND property_id = :property_id');
+        $delete->execute(['id' => $mediaId, 'property_id' => $propertyId]);
+        $this->deleteStoredFiles([$storageKey]);
+        return true;
+    }
+
+    public function deleteStoredFiles(array $storageKeys): void
+    {
+        foreach ($storageKeys as $storageKey) {
+            $path = $this->storedFilePath((string)$storageKey);
+            if ($path && is_file($path)) @unlink($path);
+        }
+    }
+
+    public function deliver(array $media): never
+    {
+        if ($media['mime_type'] !== 'image/webp' || !preg_match('#^properties/\d+/[a-f0-9]{32}\.webp$#', (string)$media['storage_key'])) {
+            http_response_code(404);
+            exit;
+        }
+        $path = $this->storedFilePath((string)$media['storage_key']);
+        if (!$path || !is_file($path)) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: image/webp');
+        header('Content-Length: ' . (string)filesize($path));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: ' . ($media['publication_status'] === 'published' ? 'public, max-age=86400' : 'private, no-store'));
+        header('Content-Disposition: inline; filename="property-image.webp"');
+        readfile($path);
+        exit;
+    }
+
+    private function inspectUpload(array $file, string $mediaType, array &$errors): ?array
+    {
+        $error = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($error !== UPLOAD_ERR_OK) {
+            $errors[] = match ($error) {
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'An image exceeds PHP\'s upload size limit. Increase upload_max_filesize and post_max_size in the active PHP configuration.',
+                UPLOAD_ERR_PARTIAL => 'An image upload was interrupted. Please try again.',
+                UPLOAD_ERR_NO_TMP_DIR => 'PHP temporary upload storage is not configured.',
+                UPLOAD_ERR_CANT_WRITE => 'PHP could not write an uploaded image to temporary storage.',
+                default => 'An image could not be uploaded. Please try again.',
+            };
+            return null;
+        }
+        $tmpName = $file['tmp_name'] ?? '';
+        $size = (int)($file['size'] ?? 0);
+        if (!is_string($tmpName) || !is_uploaded_file($tmpName) || $size < 1 || $size > self::MAX_UPLOAD_BYTES) {
+            $errors[] = 'Each image must be a valid upload no larger than 8 MB.';
+            return null;
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($tmpName);
+        $image = @getimagesize($tmpName);
+        if (!in_array($mime, ['image/jpeg','image/png','image/webp'], true) || !$image || ($image['mime'] ?? '') !== $mime) {
+            $errors[] = 'Only valid JPEG, PNG, or WebP images can be uploaded.';
+            return null;
+        }
+        $width = (int)$image[0];
+        $height = (int)$image[1];
+        if ($width < 1 || $height < 1 || $width > 12000 || $height > 12000 || ($width * $height) > self::MAX_IMAGE_PIXELS) {
+            $errors[] = 'An image has dimensions that are too large to process safely.';
+            return null;
+        }
+        if (!function_exists('imagecreatefromstring') || !function_exists('imagewebp')) {
+            $errors[] = 'The active PHP build needs GD with WebP support enabled to process property images.';
+            return null;
+        }
+        return [
+            'tmp_name' => $tmpName,
+            'original_name' => basename((string)($file['name'] ?? 'property-image')),
+            'mime_type' => $mime,
+            'media_type' => $mediaType,
+        ];
+    }
+
+    private function storeWebp(int $propertyId, array $upload): array
+    {
+        $directory = APP_ROOT . '/var/uploads/properties/' . $propertyId;
+        if (!is_dir($directory) && !mkdir($directory, 0750, true) && !is_dir($directory)) {
+            throw new RuntimeException('Could not create private media storage.');
+        }
+        $root = realpath(APP_ROOT . '/var/uploads');
+        $realDirectory = realpath($directory);
+        if (!$root || !$realDirectory || !str_starts_with($realDirectory . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR)) {
+            throw new RuntimeException('Private media storage path is invalid.');
+        }
+
+        $bytes = file_get_contents($upload['tmp_name']);
+        $source = $bytes === false ? false : @imagecreatefromstring($bytes);
+        unset($bytes);
+        if (!$source) throw new RuntimeException('The uploaded image could not be decoded.');
+
+        $source = $this->applyOrientation($source, $upload);
+        $sourceWidth = imagesx($source);
+        $sourceHeight = imagesy($source);
+        $scale = min(1, self::OUTPUT_MAX_WIDTH / $sourceWidth, self::OUTPUT_MAX_HEIGHT / $sourceHeight);
+        $targetWidth = max(1, (int)round($sourceWidth * $scale));
+        $targetHeight = max(1, (int)round($sourceHeight * $scale));
+        $output = imagecreatetruecolor($targetWidth, $targetHeight);
+        if (!$output) {
+            unset($source);
+            throw new RuntimeException('Could not prepare the uploaded image.');
+        }
+        imagealphablending($output, false);
+        imagesavealpha($output, true);
+        $transparent = imagecolorallocatealpha($output, 0, 0, 0, 127);
+        imagefill($output, 0, 0, $transparent);
+        imagecopyresampled($output, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $sourceWidth, $sourceHeight);
+        unset($source);
+
+        $temporary = tempnam($realDirectory, '.image-');
+        if ($temporary === false) {
+            unset($output);
+            throw new RuntimeException('Could not create a temporary image file.');
+        }
+        $encoded = imagewebp($output, $temporary, 82);
+        unset($output);
+        if (!$encoded || !is_file($temporary)) {
+            @unlink($temporary);
+            throw new RuntimeException('Could not convert the image to WebP.');
+        }
+
+        $filename = bin2hex(random_bytes(16)) . '.webp';
+        $destination = $realDirectory . DIRECTORY_SEPARATOR . $filename;
+        if (!rename($temporary, $destination)) {
+            @unlink($temporary);
+            throw new RuntimeException('Could not store the processed image.');
+        }
+        return [
+            'storage_key' => 'properties/' . $propertyId . '/' . $filename,
+            'file_size' => (int)filesize($destination),
+        ];
+    }
+
+    private function applyOrientation(mixed $image, array $upload): mixed
+    {
+        if ($upload['mime_type'] !== 'image/jpeg' || !function_exists('exif_read_data')) return $image;
+        $metadata = @exif_read_data($upload['tmp_name']);
+        $orientation = (int)($metadata['Orientation'] ?? 1);
+        if ($orientation === 2) imageflip($image, IMG_FLIP_HORIZONTAL);
+        elseif ($orientation === 3) $image = $this->rotate($image, 180);
+        elseif ($orientation === 4) imageflip($image, IMG_FLIP_VERTICAL);
+        elseif ($orientation === 5) { imageflip($image, IMG_FLIP_HORIZONTAL); $image = $this->rotate($image, -90); }
+        elseif ($orientation === 6) $image = $this->rotate($image, -90);
+        elseif ($orientation === 7) { imageflip($image, IMG_FLIP_HORIZONTAL); $image = $this->rotate($image, 90); }
+        elseif ($orientation === 8) $image = $this->rotate($image, 90);
+        return $image;
+    }
+
+    private function rotate(mixed $image, int $degrees): mixed
+    {
+        $rotated = imagerotate($image, $degrees, 0);
+        if ($rotated === false) return $image;
+        unset($image);
+        return $rotated;
+    }
+
+    private function demoteFeatured(int $propertyId): void
+    {
+        $query = $this->db->prepare("UPDATE property_media SET media_type = 'gallery' WHERE property_id = :property_id AND media_type = 'featured'");
+        $query->execute(['property_id' => $propertyId]);
+    }
+
+    private function nextSortOrder(int $propertyId): int
+    {
+        $query = $this->db->prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 FROM property_media WHERE property_id = :property_id');
+        $query->execute(['property_id' => $propertyId]);
+        return (int)$query->fetchColumn();
+    }
+
+    private function storedFilePath(string $storageKey): ?string
+    {
+        if (!preg_match('#^properties/\d+/[a-f0-9]{32}\.webp$#', $storageKey)) return null;
+        $root = realpath(APP_ROOT . '/var/uploads');
+        if (!$root) return null;
+        $path = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
+        $realPath = realpath($path);
+        if (!$realPath || !str_starts_with($realPath, $root . DIRECTORY_SEPARATOR)) return null;
+        return $realPath;
+    }
+}

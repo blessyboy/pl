@@ -1,6 +1,29 @@
 <?php
 declare(strict_types=1);
 
+function app_env(string $name, ?string $default = null): ?string
+{
+    $value = getenv($name);
+    if ($value === false || $value === '') {
+        $value = $_SERVER[$name] ?? $_ENV[$name] ?? $default;
+    }
+    return is_string($value) ? $value : $default;
+}
+
+function load_local_environment(string $path): void
+{
+    if (!is_file($path)) return;
+    $values = parse_ini_file($path, false, INI_SCANNER_RAW);
+    if (!is_array($values)) return;
+    $allowed = ['APP_ENV', 'APP_SECRET', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD'];
+    foreach ($allowed as $name) {
+        if (getenv($name) !== false || !isset($values[$name]) || !is_string($values[$name])) continue;
+        putenv($name . '=' . $values[$name]);
+        $_ENV[$name] = $values[$name];
+        $_SERVER[$name] = $values[$name];
+    }
+}
+
 function e(?string $value): string
 {
     return htmlspecialchars($value ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
