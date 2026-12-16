@@ -6,13 +6,15 @@ Use WAMP for local development only. It is not the production deployment target.
 
 Use a PHP 8.3 or later build in WAMP. Enable `pdo_mysql`, `mbstring`, `iconv`, `fileinfo`, `gd` with WebP support, and `exif` for the selected PHP version. Check both the WAMP Apache PHP configuration and the PHP CLI configuration; the CLI is used to create the first CMS administrator.
 
-For image uploads, set `upload_max_filesize=8M`, `post_max_size=128M`, and `max_file_uploads=25` in the active PHP configuration. Restart the PHP/Apache service after changing `php.ini`. For the built-in server, start PHP with `-d upload_max_filesize=8M -d post_max_size=128M -d max_file_uploads=25` before the `-S` option.
+For media uploads, set `upload_max_filesize=8M`, `post_max_size=128M`, and `max_file_uploads=50` in the active PHP configuration. Restart the PHP/Apache service after changing `php.ini`. For the built-in server, start PHP with `-d upload_max_filesize=8M -d post_max_size=128M -d max_file_uploads=50` before the `-S` option.
 
 Enable Apache `mod_rewrite` from the WAMP menu. Restart Apache after changing modules or virtual hosts.
 
 ## 2. Create and import the database
 
 Once WAMP's tray icon is green, open phpMyAdmin from the WAMP homepage and import `database/schema.sql`. It creates the `property_library` database and its initial tables.
+
+When updating an existing local database, import any not-yet-applied SQL files from `database/migrations/` in numeric order. Each migration is intended to run once; do not re-import `database/schema.sql` into an existing database.
 
 Create a local user named `pl_local` with host `127.0.0.1` and a strong local password. Grant only `SELECT`, `INSERT`, `UPDATE`, and `DELETE` on the `property_library` database. The administrator setup script uses this same account to add the first staff user. Avoid using the production database account, and keep the local database password out of Git.
 

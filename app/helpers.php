@@ -84,3 +84,14 @@ function property_price(array $property): string
     $after = $after ?: ($periodLabels[$period] ?? '');
     return trim($before . ' ' . ($property['currency'] ?? 'GHS') . ' ' . number_format($amount, 0) . ' ' . $after);
 }
+
+function property_transaction_label(string $type): string
+{
+    return match ($type) {
+        'sale' => 'Sale',
+        'rent' => 'Rent',
+        'lease' => 'Leasing',
+        'short_term_rental' => 'Short Term Rental',
+        default => ucwords(str_replace('_', ' ', $type)),
+    };
+}

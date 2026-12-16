@@ -27,7 +27,7 @@ function propertyFormData(array $input): array
     $allowedTypes = ['Apartment','Bar','Cafe','Car Wash','Casino','Container','Farm','Guest House','House','Land','Office','Shop','Villa','Other'];
     $allowedTransactions = ['sale','rent','lease','short_term_rental'];
     $allowedSources = ['agent','landlord','property_library'];
-    $allowedStatus = ['draft','published','archived'];
+    $allowedStatus = ['draft','pending_review','rejected','published','archived'];
     $priceUnit = $input['price_unit'] ?? 'none';
     if (!in_array($priceUnit, ['none','thousand','million','billion'], true)) $priceUnit = 'none';
     $title = formString($input, 'title', 180);
@@ -36,6 +36,7 @@ function propertyFormData(array $input): array
     $transaction = formString($input, 'transaction_type', 30);
     $source = formString($input, 'listing_source', 30, 'property_library');
     $status = formString($input, 'publication_status', 20, 'draft');
+    $rejectionReason = formString($input, 'rejection_reason', 5000);
     $price = formString($input, 'price', 32);
     $errors = [];
     if ($title === '' || mb_strlen($title) > 180) $errors[] = 'Enter a title of 1 to 180 characters.';
@@ -44,8 +45,9 @@ function propertyFormData(array $input): array
     if (!in_array($transaction, $allowedTransactions, true)) $errors[] = 'Select a valid listing purpose.';
     if (!in_array($source, $allowedSources, true)) $errors[] = 'Select a valid listing source.';
     if (!in_array($status, $allowedStatus, true)) $errors[] = 'Select a valid publication status.';
+    if ($status === 'rejected' && $rejectionReason === '') $errors[] = 'Add a reason when rejecting a property.';
     if ($price !== '' && (!is_numeric($price) || (float)$price < 0)) $errors[] = 'Price must be a positive number.';
-    $numericFields = ['size_sqft','land_area_sqft','rooms','bedrooms','bathrooms','garages','year_built'];
+    $numericFields = ['size_sqft','land_area_sqft','rooms','bedrooms','bathrooms','garages','garage_size_sqft','year_built'];
     foreach ($numericFields as $key) {
         $v = formString($input, $key, 20);
         if ($v !== '' && (!is_numeric($v) || (float)$v < 0)) $errors[] = 'Area, room and year values must be positive numbers.';
@@ -56,7 +58,8 @@ function propertyFormData(array $input): array
     $details = [];
     $labels = is_array($input['detail_title'] ?? null) ? $input['detail_title'] : [];
     $values = is_array($input['detail_value'] ?? null) ? $input['detail_value'] : [];
-    foreach ($labels as $i => $label) {
+    if (count($labels) > 50) $errors[] = 'Add no more than 50 additional detail rows.';
+    foreach (array_slice($labels, 0, 50, true) as $i => $label) {
         $value = is_string($values[$i] ?? null) ? trim($values[$i]) : '';
         $label = is_string($label) ? trim($label) : '';
         if ($label !== '' && $value !== '') $details[] = ['title' => mb_substr($label, 0, 100), 'value' => mb_substr($value, 0, 250)];
@@ -68,6 +71,7 @@ function propertyFormData(array $input): array
     return [[
         'title' => $title, 'description' => $description, 'transaction_type' => $transaction,
         'property_type' => $type, 'listing_source' => $source, 'publication_status' => $status,
+        'rejection_reason' => $status === 'rejected' ? $rejectionReason : '',
         'price' => $price, 'currency' => 'GHS',
         'price_unit' => $priceUnit,
         'price_period' => $pricePeriod,
@@ -76,7 +80,7 @@ function propertyFormData(array $input): array
         'price_on_call' => isset($input['price_on_call']) ? 1 : 0,
         'province' => formString($input, 'province', 100), 'city' => formString($input, 'city', 100),
         'neighborhood' => formString($input, 'neighborhood', 120), 'country' => formString($input, 'country', 100, 'Ghana'),
-        'size_sqft' => $input['size_sqft'], 'land_area_sqft' => $input['land_area_sqft'],
+        'size_sqft' => $input['size_sqft'], 'land_area_sqft' => $input['land_area_sqft'], 'garage_size_sqft' => $input['garage_size_sqft'],
         'rooms' => $input['rooms'], 'bedrooms' => $input['bedrooms'], 'bathrooms' => $input['bathrooms'],
         'garages' => $input['garages'], 'year_built' => $input['year_built'], 'property_id' => formString($input, 'property_id', 80),
         'additional_details' => $details, 'features' => array_slice($features, 0, 50),
@@ -104,21 +108,30 @@ if ($path === '/' && $method === 'GET') {
     $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
     $items = $properties->search($filters, true, 12, ($page - 1) * 12);
     $queryParams = array_filter($filters, static fn($value) => $value !== '');
-    render('catalog', ['items' => $items, 'filters' => $filters, 'page' => $page, 'totalPages' => $totalPages, 'totalCount' => $totalCount, 'queryParams' => $queryParams]);
+    [$catalogTitle, $catalogHeadline, $catalogIntro] = match ($transactionType) {
+        'sale' => ['Properties for sale in Ghana', 'Find property for sale', 'Browse homes, land, and commercial property for sale across Ghana.'],
+        'rent' => ['Properties for rent in Ghana', 'Find a property to rent', 'Browse homes and commercial property available to rent across Ghana.'],
+        'lease' => ['Properties to lease in Ghana', 'Find a property to lease', 'Browse property available for lease across Ghana.'],
+        'short_term_rental' => ['Short stays in Ghana', 'Find a short stay', 'Browse property available for short-term stays across Ghana.'],
+        default => ['Find a property in Ghana', 'Find a place to call home', 'Browse properties for sale and rent across Ghana.'],
+    };
+    render('catalog', ['items' => $items, 'filters' => $filters, 'page' => $page, 'totalPages' => $totalPages, 'totalCount' => $totalCount, 'queryParams' => $queryParams, 'catalogTitle' => $catalogTitle, 'catalogHeadline' => $catalogHeadline, 'catalogIntro' => $catalogIntro]);
     exit;
 }
 
 if (preg_match('#^/media/(\d+)$#', $path, $match) && $method === 'GET') {
     $mediaItem = $media->findForDelivery((int)$match[1]);
     if (!$mediaItem) { http_response_code(404); exit; }
-    if ($mediaItem['publication_status'] !== 'published') Auth::requireStaff();
+    if ($mediaItem['publication_status'] !== 'published' || $mediaItem['media_type'] === 'attachment') Auth::requireStaff();
     $media->deliver($mediaItem);
 }
 
 if (preg_match('#^/property/([a-z0-9-]+)$#', $path, $match) && $method === 'GET') {
     $property = $properties->findBySlug($match[1]);
     if (!$property) { http_response_code(404); render('not-found'); exit; }
-    render('property', ['property' => $property, 'images' => $media->forProperty((int)$property['id'])]);
+    $documents = $media->documentsForProperty((int)$property['id']);
+    $floorPlans = array_values(array_filter($documents, static fn($item) => $item['media_type'] === 'floor_plan'));
+    render('property', ['property' => $property, 'images' => $media->forProperty((int)$property['id']), 'floorPlans' => $floorPlans]);
     exit;
 }
 
@@ -185,9 +198,30 @@ if ($path === '/admin/logout' && $method === 'POST') {
 
 if (str_starts_with($path, '/admin/')) {
     $staff = Auth::requireStaff();
+    if ($path === '/admin/properties/preview' && $method === 'POST') {
+        verify_csrf();
+        [$previewProperty, $errors] = propertyFormData($_POST);
+        if ($errors) {
+            render('admin/property-preview', ['property' => $previewProperty, 'images' => [], 'floorPlans' => [], 'errors' => $errors, 'staff' => $staff]); exit;
+        }
+        $propertyId = filter_var($_POST['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $images = [];
+        $floorPlans = [];
+        if ($propertyId !== false && $propertyId !== null && $propertyId > 0) {
+            $existing = $properties->findById($propertyId);
+            if ($existing) {
+                $previewProperty['id'] = $propertyId;
+                $images = $media->forProperty($propertyId);
+                $floorPlans = array_values(array_filter($media->documentsForProperty($propertyId), static fn($item) => $item['media_type'] === 'floor_plan'));
+            }
+        }
+        render('admin/property-preview', ['property' => $previewProperty, 'images' => $images, 'floorPlans' => $floorPlans, 'errors' => [], 'staff' => $staff]); exit;
+    }
     if ($method === 'GET' && ($path === '/admin' || $path === '/admin/properties')) {
-        $items = $properties->search(['status' => (string)($_GET['status'] ?? '')], false, 100, 0);
-        render('admin/properties', ['items' => $items, 'staff' => $staff]); exit;
+        $statusFilter = formString($_GET, 'status', 30);
+        if (!in_array($statusFilter, ['', 'draft', 'pending_review', 'rejected', 'published', 'archived'], true)) $statusFilter = '';
+        $items = $properties->search(['status' => $statusFilter], false, 100, 0);
+        render('admin/properties', ['items' => $items, 'statusFilter' => $statusFilter, 'staff' => $staff]); exit;
     }
     if ($path === '/admin/enquiries' && $method === 'GET') {
         $allowedStatuses = ['new', 'in_progress', 'resolved', 'spam'];
@@ -223,17 +257,20 @@ if (str_starts_with($path, '/admin/')) {
         redirect('/admin/enquiries' . $suffix);
     }
     if ($path === '/admin/properties/new' && $method === 'GET') {
-        render('admin/property-form', ['property' => [], 'media' => [], 'errors' => [], 'staff' => $staff]); exit;
+        render('admin/property-form', ['property' => [], 'media' => [], 'documents' => [], 'errors' => [], 'staff' => $staff]); exit;
     }
     if ($path === '/admin/properties' && $method === 'POST') {
         verify_csrf();
         [$data, $errors] = propertyFormData($_POST);
+        if ($staff['role'] !== 'admin' && !in_array($data['publication_status'], ['draft', 'pending_review'], true)) {
+            $errors[] = 'Editors can save drafts or submit properties for review. An administrator must publish, reject, or archive listings.';
+        }
         [$uploads, $uploadErrors] = $media->prepareUploads($_FILES);
         $errors = array_merge($errors, $uploadErrors);
         $primaryValue = formString($_POST, 'primary_media_id', 20);
         $selectedPrimary = $primaryValue === '' ? null : filter_var($primaryValue, FILTER_VALIDATE_INT);
         if ($primaryValue !== '' && $selectedPrimary === false) $errors[] = 'Choose a valid featured image.';
-        if ($errors) { render('admin/property-form', ['property' => $_POST, 'media' => [], 'errors' => $errors, 'staff' => $staff]); exit; }
+        if ($errors) { render('admin/property-form', ['property' => $_POST, 'media' => [], 'documents' => [], 'errors' => $errors, 'staff' => $staff]); exit; }
         $storedKeys = [];
         try {
             $db->beginTransaction();
@@ -245,14 +282,14 @@ if (str_starts_with($path, '/admin/')) {
             $media->deleteStoredFiles($storedKeys);
             error_log('Property create failed: ' . $error->getMessage());
             $errors[] = 'The property could not be saved. Please review the details and try again.';
-            render('admin/property-form', ['property' => $_POST, 'media' => [], 'errors' => $errors, 'staff' => $staff]); exit;
+            render('admin/property-form', ['property' => $_POST, 'media' => [], 'documents' => [], 'errors' => $errors, 'staff' => $staff]); exit;
         }
         flash('success', 'Property created.'); redirect('/admin/properties');
     }
     if (preg_match('#^/admin/properties/(\d+)/edit$#', $path, $match) && $method === 'GET') {
         $property = $properties->findById((int)$match[1]);
         if (!$property) { http_response_code(404); render('not-found'); exit; }
-        render('admin/property-form', ['property' => $property, 'media' => $media->forProperty((int)$property['id']), 'errors' => [], 'staff' => $staff]); exit;
+        render('admin/property-form', ['property' => $property, 'media' => $media->forProperty((int)$property['id']), 'documents' => $media->documentsForProperty((int)$property['id']), 'errors' => [], 'staff' => $staff]); exit;
     }
     if (preg_match('#^/admin/properties/(\d+)/media/(\d+)/delete$#', $path, $match) && $method === 'POST') {
         verify_csrf();
@@ -268,6 +305,14 @@ if (str_starts_with($path, '/admin/')) {
         $existing = $properties->findById($propertyId);
         if (!$existing) { http_response_code(404); render('not-found'); exit; }
         [$data, $errors] = propertyFormData($_POST);
+        if ($staff['role'] !== 'admin') {
+            if ($existing['publication_status'] === 'published') {
+                $data['publication_status'] = 'pending_review';
+                $data['rejection_reason'] = '';
+            } elseif (!in_array($data['publication_status'], ['draft', 'pending_review'], true)) {
+                $errors[] = 'Editors can save drafts or submit properties for review. An administrator must publish, reject, or archive listings.';
+            }
+        }
         [$uploads, $uploadErrors] = $media->prepareUploads($_FILES);
         $errors = array_merge($errors, $uploadErrors);
         $primaryValue = formString($_POST, 'primary_media_id', 20);
@@ -280,10 +325,11 @@ if (str_starts_with($path, '/admin/')) {
             flash('success', 'Image removed.');
             redirect('/admin/properties/' . $propertyId . '/edit');
         }
-        if ($errors) { render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit; }
+        if ($errors) { render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'documents' => $media->documentsForProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit; }
         $storedKeys = [];
         try {
             $db->beginTransaction();
+            $media->reorderGallery($propertyId, $_POST['media_order'] ?? []);
             $properties->save($data, $staff['id'], $propertyId);
             $storedKeys = $media->saveUploads($propertyId, $uploads, $data['title'], $selectedPrimary ?: null);
             $db->commit();
@@ -292,7 +338,7 @@ if (str_starts_with($path, '/admin/')) {
             $media->deleteStoredFiles($storedKeys);
             error_log('Property update failed: ' . $error->getMessage());
             $errors[] = 'The property could not be saved. Please review the details and try again.';
-            render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit;
+            render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'documents' => $media->documentsForProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit;
         }
         flash('success', 'Property updated.'); redirect('/admin/properties');
     }

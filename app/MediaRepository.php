@@ -5,6 +5,7 @@ final class MediaRepository
 {
     private const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
     private const MAX_GALLERY_FILES = 20;
+    private const MAX_DOCUMENT_FILES = 10;
     private const MAX_IMAGE_PIXELS = 10_000_000;
     private const OUTPUT_MAX_WIDTH = 1920;
     private const OUTPUT_MAX_HEIGHT = 1440;
@@ -41,6 +42,41 @@ final class MediaRepository
                 }
             }
         }
+        foreach ([
+            'floor_plan_files' => 'floor_plan',
+            'attachment_files' => 'attachment',
+        ] as $fieldName => $mediaType) {
+            $field = $files[$fieldName] ?? null;
+            if (!is_array($field) || !isset($field['name']) || !is_array($field['name'])) continue;
+            $count = count($field['name']);
+            if ($count > self::MAX_DOCUMENT_FILES) {
+                $errors[] = 'Upload no more than ' . self::MAX_DOCUMENT_FILES . ' files in each document section at once.';
+                continue;
+            }
+            for ($index = 0; $index < $count; $index++) {
+                $file = [
+                    'name' => $field['name'][$index] ?? '',
+                    'type' => $field['type'][$index] ?? '',
+                    'tmp_name' => $field['tmp_name'][$index] ?? '',
+                    'error' => $field['error'][$index] ?? UPLOAD_ERR_NO_FILE,
+                    'size' => $field['size'][$index] ?? 0,
+                ];
+                if ((int)$file['error'] === UPLOAD_ERR_NO_FILE) continue;
+                $mime = $this->uploadedMime($file, $errors);
+                if ($mime === null) continue;
+                if ($mime === 'application/pdf') {
+                    $item = $this->inspectPdfUpload($file, $mediaType, $errors);
+                } elseif ($mediaType === 'floor_plan' && in_array($mime, ['image/jpeg','image/png','image/webp'], true)) {
+                    $item = $this->inspectUpload($file, $mediaType, $errors);
+                } else {
+                    $errors[] = $mediaType === 'floor_plan'
+                        ? 'Floor plans must be PDF, JPEG, PNG, or WebP files.'
+                        : 'Attachments must be PDF files.';
+                    $item = null;
+                }
+                if ($item) $uploads[] = $item;
+            }
+        }
         return [$uploads, $errors];
     }
 
@@ -49,6 +85,44 @@ final class MediaRepository
         $query = $this->db->prepare("SELECT id, property_id, media_type, original_name, mime_type, file_size, alt_text, sort_order FROM property_media WHERE property_id = :property_id AND media_type IN ('featured','gallery') ORDER BY CASE WHEN media_type = 'featured' THEN 0 ELSE 1 END, sort_order, id");
         $query->execute(['property_id' => $propertyId]);
         return $query->fetchAll();
+    }
+
+    public function documentsForProperty(int $propertyId): array
+    {
+        $query = $this->db->prepare("SELECT id, property_id, media_type, storage_key, original_name, mime_type, file_size, sort_order FROM property_media WHERE property_id = :property_id AND media_type IN ('floor_plan','attachment') ORDER BY CASE WHEN media_type = 'floor_plan' THEN 0 ELSE 1 END, sort_order, id");
+        $query->execute(['property_id' => $propertyId]);
+        return $query->fetchAll();
+    }
+
+    public function reorderGallery(int $propertyId, mixed $submittedOrder): void
+    {
+        if (!is_array($submittedOrder)) throw new InvalidArgumentException('Gallery order is invalid.');
+        $query = $this->db->prepare("SELECT id FROM property_media WHERE property_id = :property_id AND media_type = 'gallery' ORDER BY sort_order, id FOR UPDATE");
+        $query->execute(['property_id' => $propertyId]);
+        $currentIds = array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
+        if (!$currentIds && !$submittedOrder) return;
+        if (count($currentIds) !== count($submittedOrder)) throw new InvalidArgumentException('Reload the property editor before changing the gallery order.');
+
+        $ordered = [];
+        foreach ($submittedOrder as $mediaId => $position) {
+            if (!is_scalar($mediaId) || !is_scalar($position)) throw new InvalidArgumentException('Gallery order is invalid.');
+            $id = filter_var((string)$mediaId, FILTER_VALIDATE_INT);
+            $order = filter_var($position, FILTER_VALIDATE_INT);
+            if ($id === false || $order === false || $order < 0 || !in_array((int)$id, $currentIds, true)) {
+                throw new InvalidArgumentException('Gallery order is invalid.');
+            }
+            $ordered[(int)$order] = (int)$id;
+        }
+        if (count($ordered) !== count($currentIds)) throw new InvalidArgumentException('Gallery order contains duplicate positions.');
+        ksort($ordered);
+        if (array_keys($ordered) !== range(0, count($currentIds) - 1) || count(array_unique($ordered)) !== count($currentIds)) {
+            throw new InvalidArgumentException('Gallery order must include every gallery image exactly once.');
+        }
+
+        $update = $this->db->prepare("UPDATE property_media SET sort_order = :sort_order WHERE id = :id AND property_id = :property_id AND media_type = 'gallery'");
+        foreach ($ordered as $position => $mediaId) {
+            $update->execute(['sort_order' => $position, 'id' => $mediaId, 'property_id' => $propertyId]);
+        }
     }
 
     public function saveUploads(int $propertyId, array $uploads, string $altText, ?int $selectedPrimaryId): array
@@ -61,7 +135,9 @@ final class MediaRepository
                 if ($mediaType === 'featured') {
                     $this->demoteFeatured($propertyId);
                 }
-                $stored = $this->storeWebp($propertyId, $upload);
+                $stored = $upload['mime_type'] === 'application/pdf'
+                    ? $this->storePdf($propertyId, $upload)
+                    : $this->storeWebp($propertyId, $upload);
                 $storedKeys[] = $stored['storage_key'];
                 $sortOrder = $this->nextSortOrder($propertyId);
                 $query = $this->db->prepare('INSERT INTO property_media (property_id, media_type, storage_key, original_name, mime_type, file_size, alt_text, sort_order) VALUES (:property_id, :media_type, :storage_key, :original_name, :mime_type, :file_size, :alt_text, :sort_order)');
@@ -70,7 +146,7 @@ final class MediaRepository
                     'media_type' => $mediaType,
                     'storage_key' => $stored['storage_key'],
                     'original_name' => mb_substr($upload['original_name'], 0, 255),
-                    'mime_type' => 'image/webp',
+                    'mime_type' => $stored['mime_type'],
                     'file_size' => $stored['file_size'],
                     'alt_text' => mb_substr(trim($altText), 0, 255),
                     'sort_order' => $sortOrder,
@@ -79,14 +155,17 @@ final class MediaRepository
             }
 
             if ($primaryId === null && $selectedPrimaryId !== null) {
-                $check = $this->db->prepare("SELECT id FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery') LIMIT 1");
+                $check = $this->db->prepare("SELECT media_type FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery') LIMIT 1");
                 $check->execute(['id' => $selectedPrimaryId, 'property_id' => $propertyId]);
-                if (!$check->fetchColumn()) {
+                $currentType = $check->fetchColumn();
+                if ($currentType === false) {
                     throw new RuntimeException('Choose a valid image for the featured photo.');
                 }
-                $this->demoteFeatured($propertyId);
-                $promote = $this->db->prepare("UPDATE property_media SET media_type = 'featured' WHERE id = :id AND property_id = :property_id");
-                $promote->execute(['id' => $selectedPrimaryId, 'property_id' => $propertyId]);
+                if ($currentType !== 'featured') {
+                    $this->demoteFeatured($propertyId);
+                    $promote = $this->db->prepare("UPDATE property_media SET media_type = 'featured' WHERE id = :id AND property_id = :property_id");
+                    $promote->execute(['id' => $selectedPrimaryId, 'property_id' => $propertyId]);
+                }
             }
             return $storedKeys;
         } catch (Throwable $error) {
@@ -97,7 +176,7 @@ final class MediaRepository
 
     public function findForDelivery(int $mediaId): ?array
     {
-        $query = $this->db->prepare('SELECT m.id, m.storage_key, m.mime_type, m.file_size, p.publication_status FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = :id AND m.media_type IN (\'featured\', \'gallery\') LIMIT 1');
+        $query = $this->db->prepare("SELECT m.id, m.media_type, m.storage_key, m.original_name, m.mime_type, m.file_size, p.publication_status FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = :id AND m.media_type IN ('featured','gallery','floor_plan','attachment') LIMIT 1");
         $query->execute(['id' => $mediaId]);
         $media = $query->fetch();
         return $media ?: null;
@@ -105,7 +184,7 @@ final class MediaRepository
 
     public function remove(int $mediaId, int $propertyId): bool
     {
-        $query = $this->db->prepare("SELECT storage_key FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery') LIMIT 1");
+        $query = $this->db->prepare("SELECT storage_key FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery','floor_plan','attachment') LIMIT 1");
         $query->execute(['id' => $mediaId, 'property_id' => $propertyId]);
         $storageKey = $query->fetchColumn();
         if (!is_string($storageKey)) return false;
@@ -126,7 +205,13 @@ final class MediaRepository
 
     public function deliver(array $media): never
     {
-        if ($media['mime_type'] !== 'image/webp' || !preg_match('#^properties/\d+/[a-f0-9]{32}\.webp$#', (string)$media['storage_key'])) {
+        $isImage = $media['mime_type'] === 'image/webp'
+            && in_array($media['media_type'], ['featured','gallery','floor_plan'], true)
+            && preg_match('#^properties/\d+/[a-f0-9]{32}\.webp$#', (string)$media['storage_key']);
+        $isPdf = $media['mime_type'] === 'application/pdf'
+            && in_array($media['media_type'], ['floor_plan','attachment'], true)
+            && preg_match('#^properties/\d+/[a-f0-9]{32}\.pdf$#', (string)$media['storage_key']);
+        if (!$isImage && !$isPdf) {
             http_response_code(404);
             exit;
         }
@@ -135,11 +220,20 @@ final class MediaRepository
             http_response_code(404);
             exit;
         }
-        header('Content-Type: image/webp');
+        header('Content-Type: ' . ($isImage ? 'image/webp' : 'application/pdf'));
         header('Content-Length: ' . (string)filesize($path));
         header('X-Content-Type-Options: nosniff');
-        header('Cache-Control: ' . ($media['publication_status'] === 'published' ? 'public, max-age=86400' : 'private, no-store'));
-        header('Content-Disposition: inline; filename="property-image.webp"');
+        $isPublic = $media['publication_status'] === 'published'
+            && $media['media_type'] !== 'attachment';
+        header('Cache-Control: ' . ($isPublic && $isImage ? 'public, max-age=86400' : 'private, no-store'));
+        if ($isPdf) {
+            $filename = preg_replace('/[^A-Za-z0-9._-]/', '_', basename((string)$media['original_name'])) ?: 'property-document.pdf';
+            if (!str_ends_with(strtolower($filename), '.pdf')) $filename .= '.pdf';
+            header('Content-Security-Policy: sandbox; default-src \'none\'');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+        } else {
+            header('Content-Disposition: inline; filename="property-image.webp"');
+        }
         readfile($path);
         exit;
     }
@@ -184,6 +278,50 @@ final class MediaRepository
             'tmp_name' => $tmpName,
             'original_name' => basename((string)($file['name'] ?? 'property-image')),
             'mime_type' => $mime,
+            'media_type' => $mediaType,
+        ];
+    }
+
+    private function uploadedMime(array $file, array &$errors): ?string
+    {
+        $error = (int)($file['error'] ?? UPLOAD_ERR_NO_FILE);
+        if ($error !== UPLOAD_ERR_OK) {
+            $errors[] = match ($error) {
+                UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE => 'A file exceeds PHP\'s upload size limit. Increase upload_max_filesize and post_max_size in the active PHP configuration.',
+                UPLOAD_ERR_PARTIAL => 'A file upload was interrupted. Please try again.',
+                UPLOAD_ERR_NO_TMP_DIR => 'PHP temporary upload storage is not configured.',
+                UPLOAD_ERR_CANT_WRITE => 'PHP could not write an uploaded file to temporary storage.',
+                default => 'A file could not be uploaded. Please try again.',
+            };
+            return null;
+        }
+        $tmpName = $file['tmp_name'] ?? '';
+        $size = (int)($file['size'] ?? 0);
+        if (!is_string($tmpName) || !is_uploaded_file($tmpName) || $size < 1 || $size > self::MAX_UPLOAD_BYTES) {
+            $errors[] = 'Each document must be a valid upload no larger than 8 MB.';
+            return null;
+        }
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mime = $finfo->file($tmpName);
+        if (!is_string($mime)) {
+            $errors[] = 'PHP could not determine the uploaded file type.';
+            return null;
+        }
+        return $mime;
+    }
+
+    private function inspectPdfUpload(array $file, string $mediaType, array &$errors): ?array
+    {
+        $tmpName = (string)($file['tmp_name'] ?? '');
+        $header = file_get_contents($tmpName, false, null, 0, 5);
+        if ($header !== '%PDF-') {
+            $errors[] = 'The uploaded PDF file is invalid.';
+            return null;
+        }
+        return [
+            'tmp_name' => $tmpName,
+            'original_name' => basename((string)($file['name'] ?? 'property-document.pdf')),
+            'mime_type' => 'application/pdf',
             'media_type' => $mediaType,
         ];
     }
@@ -244,6 +382,31 @@ final class MediaRepository
         return [
             'storage_key' => 'properties/' . $propertyId . '/' . $filename,
             'file_size' => (int)filesize($destination),
+            'mime_type' => 'image/webp',
+        ];
+    }
+
+    private function storePdf(int $propertyId, array $upload): array
+    {
+        $directory = APP_ROOT . '/var/uploads/properties/' . $propertyId;
+        if (!is_dir($directory) && !mkdir($directory, 0750, true) && !is_dir($directory)) {
+            throw new RuntimeException('Could not create private document storage.');
+        }
+        $root = realpath(APP_ROOT . '/var/uploads');
+        $realDirectory = realpath($directory);
+        if (!$root || !$realDirectory || !str_starts_with($realDirectory . DIRECTORY_SEPARATOR, $root . DIRECTORY_SEPARATOR)) {
+            throw new RuntimeException('Private document storage path is invalid.');
+        }
+        $filename = bin2hex(random_bytes(16)) . '.pdf';
+        $destination = $realDirectory . DIRECTORY_SEPARATOR . $filename;
+        if (!move_uploaded_file($upload['tmp_name'], $destination)) {
+            throw new RuntimeException('Could not store the uploaded PDF.');
+        }
+        @chmod($destination, 0640);
+        return [
+            'storage_key' => 'properties/' . $propertyId . '/' . $filename,
+            'file_size' => (int)filesize($destination),
+            'mime_type' => 'application/pdf',
         ];
     }
 
@@ -272,8 +435,21 @@ final class MediaRepository
 
     private function demoteFeatured(int $propertyId): void
     {
-        $query = $this->db->prepare("UPDATE property_media SET media_type = 'gallery' WHERE property_id = :property_id AND media_type = 'featured'");
-        $query->execute(['property_id' => $propertyId]);
+        $find = $this->db->prepare("SELECT id FROM property_media WHERE property_id = :property_id AND media_type = 'featured' ORDER BY id");
+        $find->execute(['property_id' => $propertyId]);
+        $featuredIds = array_map('intval', $find->fetchAll(PDO::FETCH_COLUMN));
+        if (!$featuredIds) return;
+
+        $shift = $this->db->prepare("UPDATE property_media SET sort_order = sort_order + :offset WHERE property_id = :property_id AND media_type = 'gallery'");
+        $shift->execute(['offset' => count($featuredIds), 'property_id' => $propertyId]);
+        $demote = $this->db->prepare("UPDATE property_media SET media_type = 'gallery', sort_order = 0 WHERE id = :id AND property_id = :property_id AND media_type = 'featured'");
+        foreach ($featuredIds as $position => $featuredId) {
+            $demote->execute(['id' => $featuredId, 'property_id' => $propertyId]);
+            if ($position > 0) {
+                $reposition = $this->db->prepare("UPDATE property_media SET sort_order = :sort_order WHERE id = :id AND property_id = :property_id AND media_type = 'gallery'");
+                $reposition->execute(['sort_order' => $position, 'id' => $featuredId, 'property_id' => $propertyId]);
+            }
+        }
     }
 
     private function nextSortOrder(int $propertyId): int
@@ -285,7 +461,7 @@ final class MediaRepository
 
     private function storedFilePath(string $storageKey): ?string
     {
-        if (!preg_match('#^properties/\d+/[a-f0-9]{32}\.webp$#', $storageKey)) return null;
+        if (!preg_match('#^properties/\d+/[a-f0-9]{32}\.(?:webp|pdf)$#', $storageKey)) return null;
         $root = realpath(APP_ROOT . '/var/uploads');
         if (!$root) return null;
         $path = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $storageKey);
