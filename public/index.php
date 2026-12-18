@@ -269,6 +269,85 @@ if (str_starts_with($path, '/admin/')) {
         if ($id !== false && $id !== null) $navigation->delete((int)$id);
         flash('success', 'Menu item and its nested items deleted.'); redirect('/admin/menus');
     }
+    if ($path === '/admin/activity-logs' && $method === 'GET') {
+        if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
+        $perPage = 25;
+        $totalCount = $propertyAudit->countAll();
+        $totalPages = max(1, (int)ceil($totalCount / $perPage));
+        $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+        $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
+        render('admin/activity-logs', ['items' => $propertyAudit->recent($perPage, ($page - 1) * $perPage), 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
+    }
+    if ($path === '/admin/users' && $method === 'GET') {
+        if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
+        $staffUsers = new StaffUserRepository($db);
+        $editingUser = null;
+        if (isset($_GET['edit'])) {
+            $editId = filter_var($_GET['edit'], FILTER_VALIDATE_INT);
+            if ($editId !== false && $editId !== null && $editId > 0) $editingUser = $staffUsers->find((int)$editId);
+            if (!$editingUser) flash('error', 'That staff account could not be found.');
+        }
+        render('admin/users', ['users' => $staffUsers->all(), 'staff' => $staff, 'assignableRoles' => StaffUserRepository::assignableRoles($staff), 'createValues' => [], 'namesSchemaReady' => $staffUsers->hasNameFields(), 'editingUser' => $editingUser]); exit;
+    }
+    if ($path === '/admin/users/create' && $method === 'POST') {
+        verify_csrf();
+        if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
+        try {
+            (new StaffUserRepository($db))->create(formString($_POST, 'first_name', 200), formString($_POST, 'last_name', 200), formString($_POST, 'email', 254), is_string($_POST['password'] ?? null) ? $_POST['password'] : '', formString($_POST, 'role', 20), $staff);
+            flash('success', 'Staff account created. Share the initial password with the user securely.');
+            redirect('/admin/users');
+        } catch (Throwable $error) {
+            $errors = [$error instanceof InvalidArgumentException ? $error->getMessage() : 'The account could not be created.'];
+            if (!$error instanceof InvalidArgumentException) error_log('Staff account creation failed due to an internal error.');
+            render('admin/users', [
+                'users' => (new StaffUserRepository($db))->all(),
+                'staff' => $staff,
+                'assignableRoles' => StaffUserRepository::assignableRoles($staff),
+                'namesSchemaReady' => (new StaffUserRepository($db))->hasNameFields(),
+                'createValues' => ['first_name' => formString($_POST, 'first_name', 200), 'last_name' => formString($_POST, 'last_name', 200), 'email' => formString($_POST, 'email', 254), 'role' => formString($_POST, 'role', 20)],
+                'createErrors' => $errors,
+            ]); exit;
+        }
+    }
+    if ($path === '/admin/users/profile' && $method === 'POST') {
+        verify_csrf();
+        if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
+        $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+        $repository = new StaffUserRepository($db);
+        try {
+            if ($id === false || $id === null) throw new InvalidArgumentException('Choose a valid account.');
+            $repository->updateProfile((int)$id, formString($_POST, 'first_name', 200), formString($_POST, 'last_name', 200), formString($_POST, 'email', 254));
+            flash('success', 'Staff account details updated.');
+            redirect('/admin/users');
+        } catch (Throwable $error) {
+            $errors = [$error instanceof InvalidArgumentException ? $error->getMessage() : 'The staff account details could not be updated.'];
+            if (!$error instanceof InvalidArgumentException) error_log('Staff profile update failed due to an internal error.');
+            render('admin/users', [
+                'users' => $repository->all(),
+                'staff' => $staff,
+                'assignableRoles' => StaffUserRepository::assignableRoles($staff),
+                'namesSchemaReady' => $repository->hasNameFields(),
+                'editingUser' => ['id' => $id ?: null],
+                'createValues' => ['first_name' => formString($_POST, 'first_name', 200), 'last_name' => formString($_POST, 'last_name', 200), 'email' => formString($_POST, 'email', 254)],
+                'createErrors' => $errors,
+            ]); exit;
+        }
+    }
+    if ($path === '/admin/users/access' && $method === 'POST') {
+        verify_csrf();
+        if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
+        $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+        $active = ($_POST['is_active'] ?? '') === '1';
+        try {
+            if ($id === false || $id === null) throw new InvalidArgumentException('Choose a valid account.');
+            (new StaffUserRepository($db))->updateAccess((int)$id, formString($_POST, 'role', 20), $active, (int)$staff['id']);
+            flash('success', 'Account access updated.');
+        } catch (Throwable $error) {
+            flash('error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Account access could not be updated.');
+            if (!$error instanceof InvalidArgumentException) error_log('Staff account access update failed: ' . $error->getMessage());
+        }
+        redirect('/admin/users');
+    }
     if ($path === '/admin/properties/preview' && $method === 'POST') {
         verify_csrf();
         [$previewProperty, $errors] = propertyFormData($_POST);

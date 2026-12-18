@@ -45,6 +45,26 @@ final class PropertyAuditRepository
         return $items;
     }
 
+    public function recent(int $limit = 25, int $offset = 0): array
+    {
+        $query = $this->db->prepare('SELECT id, property_id, property_title, actor_email, action, summary, from_status, to_status, changed_fields, created_at FROM property_audit_logs ORDER BY created_at DESC, id DESC LIMIT :limit OFFSET :offset');
+        $query->bindValue(':limit', max(1, min($limit, 100)), PDO::PARAM_INT);
+        $query->bindValue(':offset', max(0, $offset), PDO::PARAM_INT);
+        $query->execute();
+        $items = $query->fetchAll();
+        foreach ($items as &$item) {
+            $decoded = json_decode((string)$item['changed_fields'], true);
+            $item['changed_fields'] = is_array($decoded) ? $decoded : [];
+        }
+        unset($item);
+        return $items;
+    }
+
+    public function countAll(): int
+    {
+        return (int)$this->db->query('SELECT COUNT(*) FROM property_audit_logs')->fetchColumn();
+    }
+
     public function changedFields(array $existing, array $data): array
     {
         $fields = [

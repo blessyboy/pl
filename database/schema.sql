@@ -3,6 +3,8 @@ USE property_library;
 
 CREATE TABLE users (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    first_name VARCHAR(100) NULL,
+    last_name VARCHAR(100) NULL,
     email VARCHAR(254) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('admin','editor') NOT NULL DEFAULT 'editor',
