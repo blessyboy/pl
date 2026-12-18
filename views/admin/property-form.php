@@ -11,6 +11,7 @@ $defaults = [
 ];
 $property = array_merge($defaults, $property);
 $imageAltTexts = is_array($property['media_alt_text'] ?? null) ? $property['media_alt_text'] : [];
+$auditLog = is_array($auditLog ?? null) ? $auditLog : [];
 $featureValues = $property['features'] ?? [];
 $featuresValue = is_array($featureValues) ? implode(', ', $featureValues) : (string)$featureValues;
 $detailRows = $property['additional_details'] ?? [];
@@ -82,6 +83,14 @@ require APP_ROOT . '/views/layout/header.php';
         <p class="small text-muted-strong mt-2 mb-0">An administrator must approve a listing before it appears in public search.</p>
       <?php endif ?>
     </section>
+    <?php if ($isEdit): ?><section class="form-section"><h2 class="h5 mb-3">Change history</h2>
+      <?php if ($auditLog): ?><ol class="list-group list-group-numbered"><?php foreach ($auditLog as $entry): ?>
+        <li class="list-group-item"><div class="d-flex flex-wrap justify-content-between gap-2"><strong><?= e(ucwords(str_replace('_', ' ', (string)$entry['action']))) ?></strong><time class="small text-muted-strong" datetime="<?= e(date(DATE_ATOM, strtotime((string)$entry['created_at']))) ?>"><?= e(date('M j, Y g:i a', strtotime((string)$entry['created_at']))) ?></time></div>
+          <div><?= e((string)$entry['summary']) ?></div><div class="small text-muted-strong">By <?= e((string)$entry['actor_email']) ?></div>
+          <?php if (!empty($entry['changed_fields'])): ?><div class="small mt-1">Changed fields: <?= e(implode(', ', array_map(static fn(string $field): string => ucwords(str_replace('_', ' ', $field)), $entry['changed_fields']))) ?></div><?php endif ?>
+          <?php if (!empty($entry['from_status']) && !empty($entry['to_status'])): ?><div class="small">Status: <?= e(ucwords(str_replace('_', ' ', (string)$entry['from_status']))) ?> → <?= e(ucwords(str_replace('_', ' ', (string)$entry['to_status']))) ?></div><?php endif ?>
+        </li><?php endforeach ?></ol><?php else: ?><p class="text-muted-strong mb-0">No recorded changes yet.</p><?php endif ?>
+    </section><?php endif ?>
     <div class="d-flex gap-2 flex-wrap"><button class="btn btn-outline-success" type="submit" formaction="/admin/properties/preview" formmethod="post" formtarget="_blank" formnovalidate>Preview listing</button><button class="btn btn-success" type="submit"><?= $isEdit?'Save changes':'Save property' ?></button><a class="btn btn-outline-secondary" href="/admin/properties">Cancel</a></div>
   </form>
 </div>

@@ -6,6 +6,7 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 $db = Database::connection();
 $properties = new PropertyRepository($db);
 $media = new MediaRepository($db);
+$propertyAudit = new PropertyAuditRepository($db);
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $path = rtrim($path, '/') ?: '/';
@@ -276,6 +277,7 @@ if (str_starts_with($path, '/admin/')) {
             $db->beginTransaction();
             $propertyId = $properties->save($data, $staff['id']);
             $storedKeys = $media->saveUploads($propertyId, $uploads, $data['title'], $selectedPrimary ?: null);
+            $propertyAudit->record($propertyId, $data['title'], $staff['id'], $staff['email'], 'created', 'Created property listing', array_keys($data), null, $data['publication_status']);
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
@@ -289,13 +291,14 @@ if (str_starts_with($path, '/admin/')) {
     if (preg_match('#^/admin/properties/(\d+)/edit$#', $path, $match) && $method === 'GET') {
         $property = $properties->findById((int)$match[1]);
         if (!$property) { http_response_code(404); render('not-found'); exit; }
-        render('admin/property-form', ['property' => $property, 'media' => $media->forProperty((int)$property['id']), 'documents' => $media->documentsForProperty((int)$property['id']), 'errors' => [], 'staff' => $staff]); exit;
+        render('admin/property-form', ['property' => $property, 'media' => $media->forProperty((int)$property['id']), 'documents' => $media->documentsForProperty((int)$property['id']), 'auditLog' => $propertyAudit->forProperty((int)$property['id']), 'errors' => [], 'staff' => $staff]); exit;
     }
     if (preg_match('#^/admin/properties/(\d+)/media/(\d+)/delete$#', $path, $match) && $method === 'POST') {
         verify_csrf();
         $propertyId = (int)$match[1];
         $property = $properties->findById($propertyId);
         if (!$property || !$media->remove((int)$match[2], $propertyId)) { http_response_code(404); render('not-found'); exit; }
+        $propertyAudit->record($propertyId, $property['title'], $staff['id'], $staff['email'], 'updated', 'Removed a property media file', ['media']);
         flash('success', 'Image removed.');
         redirect('/admin/properties/' . $propertyId . '/edit');
     }
@@ -322,24 +325,41 @@ if (str_starts_with($path, '/admin/')) {
         $deleteMediaId = filter_var($_POST['delete_media_id'] ?? null, FILTER_VALIDATE_INT);
         if ($deleteMediaId !== false && $deleteMediaId !== null) {
             if (!$media->remove($deleteMediaId, $propertyId)) { http_response_code(404); render('not-found'); exit; }
+            $propertyAudit->record($propertyId, $existing['title'], $staff['id'], $staff['email'], 'updated', 'Removed a property media file', ['media']);
             flash('success', 'Image removed.');
             redirect('/admin/properties/' . $propertyId . '/edit');
         }
-        if ($errors) { render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'documents' => $media->documentsForProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit; }
+        if ($errors) { render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'documents' => $media->documentsForProperty($propertyId), 'auditLog' => $propertyAudit->forProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit; }
         $storedKeys = [];
         try {
             $db->beginTransaction();
-            $media->updateImageAltText($propertyId, $_POST['media_alt_text'] ?? []);
-            $media->reorderGallery($propertyId, $_POST['media_order'] ?? []);
+            $mediaChanged = $media->updateImageAltText($propertyId, $_POST['media_alt_text'] ?? []);
+            $mediaChanged = $media->reorderGallery($propertyId, $_POST['media_order'] ?? []) || $mediaChanged;
+            $mediaChanged = count($uploads) > 0 || $mediaChanged;
+            $oldFeatured = null;
+            foreach ($media->forProperty($propertyId) as $image) {
+                if ($image['media_type'] === 'featured') { $oldFeatured = (int)$image['id']; break; }
+            }
+            if ($selectedPrimary && $selectedPrimary !== $oldFeatured) $mediaChanged = true;
+            $changedFields = $propertyAudit->changedFields($existing, $data);
+            if ($mediaChanged) $changedFields[] = 'media';
             $properties->save($data, $staff['id'], $propertyId);
             $storedKeys = $media->saveUploads($propertyId, $uploads, $data['title'], $selectedPrimary ?: null);
+            if ($changedFields) {
+                $statusChanged = $existing['publication_status'] !== $data['publication_status'];
+                $action = $statusChanged ? 'status_changed' : 'updated';
+                $summary = $statusChanged
+                    ? 'Changed status from ' . str_replace('_', ' ', $existing['publication_status']) . ' to ' . str_replace('_', ' ', $data['publication_status'])
+                    : ($mediaChanged && count($changedFields) === 1 ? 'Updated property media' : 'Updated property details');
+                $propertyAudit->record($propertyId, $data['title'], $staff['id'], $staff['email'], $action, $summary, $changedFields, $statusChanged ? $existing['publication_status'] : null, $statusChanged ? $data['publication_status'] : null);
+            }
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
             $media->deleteStoredFiles($storedKeys);
             error_log('Property update failed: ' . $error->getMessage());
             $errors[] = 'The property could not be saved. Please review the details and try again.';
-            render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'documents' => $media->documentsForProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit;
+            render('admin/property-form', ['property' => $formProperty, 'media' => $media->forProperty($propertyId), 'documents' => $media->documentsForProperty($propertyId), 'auditLog' => $propertyAudit->forProperty($propertyId), 'errors' => $errors, 'staff' => $staff]); exit;
         }
         flash('success', 'Property updated.'); redirect('/admin/properties');
     }

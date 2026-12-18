@@ -40,12 +40,13 @@ The CMS is available at `/admin/login`. Public visitors can browse published pro
 - Staff login and logout, CSRF protection, secure sessions, and role checks
 - Create, edit, publish, draft, feature, and archive properties
 - Submit listings for review, record rejection feedback, and restrict publishing actions to administrators
+- Private property change history with actor, timestamp, status transitions, and changed field names
 - Preview listing details privately before publishing
 - Public listing catalogue with keyword, transaction, type, location, and price filters, plus count-based pagination that preserves filters
 - Listing detail pages and structured property enquiries
 - MySQL-backed users, listings, media metadata, and enquiries
 
-Property listing photos can be uploaded in JPEG, PNG, or WebP, normalized to WebP, assigned individual alt text, selected as the main photo, reordered, and displayed on public pages. Floor plans accept images or PDFs and appear with published listings; PDF attachments are staff-only. Listing enquiries are stored in the CMS and can be filtered and moved through new, in-progress, resolved, and spam statuses. Property video, virtual tours, packages, invoices, transaction history, agent/handyman directories, public user accounts, email delivery, and WordPress import remain follow-on work.
+Property listing photos can be uploaded in JPEG, PNG, or WebP, normalized to WebP, assigned individual alt text, selected as the main photo, reordered, and displayed on public pages. Floor plans accept images or PDFs and appear with published listings; PDF attachments are staff-only. Listing enquiries are stored in the CMS and can be filtered and moved through new, in-progress, resolved, and spam statuses. Property change history records who changed a listing, when, its status transition, and changed field names; it does not retain prior field values. Property video, virtual tours, packages, invoices, transaction history, agent/handyman directories, public user accounts, email delivery, and WordPress import remain follow-on work.
 
 Property records support garage size and repeatable label/value details, shown in private previews and public listing pages.
 

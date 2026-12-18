@@ -94,13 +94,13 @@ final class MediaRepository
         return $query->fetchAll();
     }
 
-    public function reorderGallery(int $propertyId, mixed $submittedOrder): void
+    public function reorderGallery(int $propertyId, mixed $submittedOrder): bool
     {
         if (!is_array($submittedOrder)) throw new InvalidArgumentException('Gallery order is invalid.');
         $query = $this->db->prepare("SELECT id FROM property_media WHERE property_id = :property_id AND media_type = 'gallery' ORDER BY sort_order, id FOR UPDATE");
         $query->execute(['property_id' => $propertyId]);
         $currentIds = array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
-        if (!$currentIds && !$submittedOrder) return;
+        if (!$currentIds && !$submittedOrder) return false;
         if (count($currentIds) !== count($submittedOrder)) throw new InvalidArgumentException('Reload the property editor before changing the gallery order.');
 
         $ordered = [];
@@ -118,20 +118,25 @@ final class MediaRepository
         if (array_keys($ordered) !== range(0, count($currentIds) - 1) || count(array_unique($ordered)) !== count($currentIds)) {
             throw new InvalidArgumentException('Gallery order must include every gallery image exactly once.');
         }
+        if (array_values($ordered) === $currentIds) return false;
 
         $update = $this->db->prepare("UPDATE property_media SET sort_order = :sort_order WHERE id = :id AND property_id = :property_id AND media_type = 'gallery'");
         foreach ($ordered as $position => $mediaId) {
             $update->execute(['sort_order' => $position, 'id' => $mediaId, 'property_id' => $propertyId]);
         }
+        return true;
     }
 
-    public function updateImageAltText(int $propertyId, mixed $submittedAltText): void
+    public function updateImageAltText(int $propertyId, mixed $submittedAltText): bool
     {
         if (!is_array($submittedAltText)) throw new InvalidArgumentException('Image descriptions are invalid.');
-        $query = $this->db->prepare("SELECT id FROM property_media WHERE property_id = :property_id AND media_type IN ('featured','gallery') ORDER BY id FOR UPDATE");
+        $query = $this->db->prepare("SELECT id, alt_text FROM property_media WHERE property_id = :property_id AND media_type IN ('featured','gallery') ORDER BY id FOR UPDATE");
         $query->execute(['property_id' => $propertyId]);
-        $currentIds = array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
-        if (!$currentIds && !$submittedAltText) return;
+        $currentRows = $query->fetchAll();
+        $currentIds = array_map(static fn(array $row): int => (int)$row['id'], $currentRows);
+        $currentAltText = [];
+        foreach ($currentRows as $row) $currentAltText[(int)$row['id']] = (string)($row['alt_text'] ?? '');
+        if (!$currentIds && !$submittedAltText) return false;
         if (count($currentIds) !== count($submittedAltText)) throw new InvalidArgumentException('Reload the property editor before updating image descriptions.');
 
         $descriptions = [];
@@ -145,10 +150,14 @@ final class MediaRepository
         }
         if (count($descriptions) !== count($currentIds)) throw new InvalidArgumentException('Image descriptions must include every image exactly once.');
 
+        $changed = false;
         $update = $this->db->prepare("UPDATE property_media SET alt_text = :alt_text WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery')");
         foreach ($descriptions as $mediaId => $description) {
+            if ($currentAltText[$mediaId] === $description) continue;
             $update->execute(['alt_text' => $description, 'id' => $mediaId, 'property_id' => $propertyId]);
+            $changed = true;
         }
+        return $changed;
     }
 
     public function saveUploads(int $propertyId, array $uploads, string $altText, ?int $selectedPrimaryId): array
