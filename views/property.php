@@ -3,7 +3,7 @@
   <a href="/" class="link-success">Back to properties</a>
   <div class="row g-5 mt-1">
     <div class="col-lg-8">
-      <?php if ($images): ?><div class="row g-3 mb-4"><?php foreach ($images as $image): ?><div class="col-12"><img class="property-gallery-img" src="/media/<?= (int)$image['id'] ?>" alt="<?= e($image['alt_text'] ?: $property['title']) ?>" loading="lazy"></div><?php endforeach ?></div><?php else: ?><div class="property-placeholder rounded-4 mb-4" style="min-height:380px">Property image</div><?php endif ?>
+      <?php if ($images): ?><div class="row g-3 mb-4"><?php foreach ($images as $image): ?><div class="col-12"><img class="property-gallery-img" src="/media/<?= (int)$image['id'] ?>" alt="<?= e($image['alt_text'] ?? $property['title']) ?>" loading="lazy"></div><?php endforeach ?></div><?php else: ?><div class="property-placeholder rounded-4 mb-4" style="min-height:380px">Property image</div><?php endif ?>
       <span class="badge text-bg-light"><?= e(property_transaction_label($property['transaction_type'])) ?></span>
       <h1 class="display-6 fw-bold mt-3"><?= e($property['title']) ?></h1>
       <p class="text-muted-strong fs-5"><?= e(implode(', ', array_filter([$property['neighborhood'], $property['city'], $property['province'], $property['country']]))) ?></p>

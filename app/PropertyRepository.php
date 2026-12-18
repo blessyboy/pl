@@ -8,7 +8,7 @@ final class PropertyRepository
     public function search(array $filters = [], bool $publishedOnly = true, int $limit = 24, int $offset = 0): array
     {
         [$where, $params] = $this->buildWhere($filters, $publishedOnly);
-        $sql = "SELECT p.*, (SELECT m.id FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_media_id FROM properties p" . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY p.featured DESC, p.published_at DESC, p.id DESC LIMIT :limit OFFSET :offset';
+        $sql = "SELECT p.*, (SELECT m.id FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_media_id, (SELECT m.alt_text FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_alt_text FROM properties p" . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY p.featured DESC, p.published_at DESC, p.id DESC LIMIT :limit OFFSET :offset';
         $query = $this->db->prepare($sql);
         foreach ($params as $key => $value) {
             $query->bindValue(':' . $key, $value);
@@ -30,7 +30,7 @@ final class PropertyRepository
 
     public function findBySlug(string $slug, bool $publishedOnly = true): ?array
     {
-        $sql = "SELECT p.*, (SELECT m.id FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_media_id FROM properties p WHERE p.slug = :slug" . ($publishedOnly ? " AND p.publication_status = 'published'" : '') . ' LIMIT 1';
+        $sql = "SELECT p.*, (SELECT m.id FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_media_id, (SELECT m.alt_text FROM property_media m WHERE m.property_id = p.id AND m.media_type IN ('featured','gallery') ORDER BY CASE WHEN m.media_type = 'featured' THEN 0 ELSE 1 END, m.sort_order, m.id LIMIT 1) AS cover_alt_text FROM properties p WHERE p.slug = :slug" . ($publishedOnly ? " AND p.publication_status = 'published'" : '') . ' LIMIT 1';
         $query = $this->db->prepare($sql);
         $query->execute(['slug' => $slug]);
         $property = $query->fetch();
