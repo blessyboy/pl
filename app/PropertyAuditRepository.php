@@ -28,6 +28,12 @@ final class PropertyAuditRepository
             'to_status' => $toStatus,
             'changed_fields' => json_encode(array_values(array_unique($changedFields)), JSON_THROW_ON_ERROR),
         ]);
+        (new ActivityLogRepository($this->db))->record('backend', 'property.' . $action, $summary, 'property', $propertyId, [
+            'property_title' => $propertyTitle,
+            'changed_fields' => implode(', ', array_values(array_unique($changedFields))),
+            'from_status' => $fromStatus,
+            'to_status' => $toStatus,
+        ]);
     }
 
     public function forProperty(int $propertyId, int $limit = 50): array

@@ -29,4 +29,53 @@
       submit.textContent = form.hasAttribute('data-edit-mode') ? 'Saving changes…' : 'Creating account…';
     });
   }
+
+  const dialog = document.querySelector('[data-user-edit-dialog]');
+  const editForm = dialog?.querySelector('[data-staff-edit-form]');
+  const editSubmit = dialog?.querySelector('[data-edit-submit]');
+  if (dialog && editForm && editSubmit) {
+    let returnFocusTo = null;
+    let editing = false;
+    const openEditDialog = button => {
+      returnFocusTo = button;
+      editForm.querySelector('[data-edit-user-id]').value = button.dataset.userId || '';
+      editForm.querySelector('[data-edit-first-name]').value = button.dataset.firstName || '';
+      editForm.querySelector('[data-edit-last-name]').value = button.dataset.lastName || '';
+      editForm.querySelector('[data-edit-email]').value = button.dataset.email || '';
+      if (!dialog.open) dialog.showModal();
+      editForm.querySelector('[data-edit-first-name]').focus();
+    };
+
+    document.querySelectorAll('[data-user-edit]').forEach(button => {
+      button.addEventListener('click', () => openEditDialog(button));
+    });
+    dialog.querySelectorAll('[data-user-edit-close]').forEach(button => {
+      button.addEventListener('click', () => dialog.close());
+    });
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+      editing = false;
+      editSubmit.disabled = false;
+      editSubmit.removeAttribute('aria-busy');
+      editSubmit.textContent = 'Save Changes';
+      returnFocusTo?.focus();
+    });
+    editForm.addEventListener('submit', event => {
+      if (editing) {
+        event.preventDefault();
+        return;
+      }
+      if (!editForm.reportValidity()) {
+        event.preventDefault();
+        return;
+      }
+      editing = true;
+      editSubmit.disabled = true;
+      editSubmit.setAttribute('aria-busy', 'true');
+      editSubmit.textContent = 'Saving changes…';
+    });
+    if (dialog.hasAttribute('data-auto-open')) dialog.showModal();
+  }
 })();

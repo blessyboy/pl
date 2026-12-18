@@ -1,11 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="csrf-token" content="<?= e(csrf_token()) ?>">
   <meta name="description" content="Browse property listings across Ghana with Property Library.">
   <title><?= e($title ?? 'Property Library') ?> | Property Library</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
   <script src="/assets/theme.js?v=<?= is_file(APP_ROOT . '/public/assets/theme.js') ? (int)filemtime(APP_ROOT . '/public/assets/theme.js') : 1 ?>"></script>
+  <script src="/assets/activity-tracker.js?v=<?= is_file(APP_ROOT . '/public/assets/activity-tracker.js') ? (int)filemtime(APP_ROOT . '/public/assets/activity-tracker.js') : 1 ?>" defer></script>
   <link href="/assets/app.css?v=<?= is_file(APP_ROOT . '/public/assets/app.css') ? (int)filemtime(APP_ROOT . '/public/assets/app.css') : 1 ?>" rel="stylesheet">
 </head>
 <body class="<?= !empty($isAdminLayout) ? 'admin-body' : '' ?>">

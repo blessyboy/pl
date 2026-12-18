@@ -41,13 +41,15 @@ $properties = new PropertyRepository($db);
 $media = new MediaRepository($db);
 $navigation = new NavigationRepository($db);
 $propertyAudit = new PropertyAuditRepository($db);
+$activityLogs = new ActivityLogRepository($db);
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $path = rtrim($path, '/') ?: '/';
 
 function render(string $template, array $data = []): void
 {
-    global $navigation;
+    global $navigation, $activityLogs, $method;
+    if (($method ?? 'GET') === 'GET') $activityLogs->recordPageView($template);
     if (!str_starts_with($template, 'admin/')) {
         $data['publicMenu'] ??= $navigation->publicMenu(Auth::user(), 'header');
         $data['footerMenu'] ??= $navigation->publicMenu(Auth::user(), 'footer');
@@ -126,6 +128,37 @@ function propertyFormData(array $input): array
         'additional_details' => $details, 'features' => array_slice($features, 0, 50),
         'featured' => isset($input['featured']) ? 1 : 0,
     ], $errors];
+}
+
+if ($path === '/activity/interaction' && $method === 'POST') {
+    header('Cache-Control: no-store');
+    $providedToken = is_string($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null) ? $_SERVER['HTTP_X_CSRF_TOKEN'] : '';
+    if ($providedToken === '' || !hash_equals(csrf_token(), $providedToken)) { http_response_code(419); exit; }
+    $rawEvent = file_get_contents('php://input', false, null, 0, 2049);
+    if (!is_string($rawEvent) || strlen($rawEvent) > 2048) { http_response_code(413); exit; }
+    $payload = json_decode($rawEvent, true);
+    $allowedEvents = ['ui.click', 'form.focus', 'form.change', 'form.submit', 'form.reset'];
+    if (!is_array($payload) || !in_array($payload['event'] ?? '', $allowedEvents, true)) { http_response_code(400); exit; }
+    $minute = intdiv(time(), 60);
+    if (($_SESSION['activity_rate_minute'] ?? null) !== $minute) { $_SESSION['activity_rate_minute'] = $minute; $_SESSION['activity_rate_count'] = 0; }
+    $_SESSION['activity_rate_count'] = (int)($_SESSION['activity_rate_count'] ?? 0) + 1;
+    if ($_SESSION['activity_rate_count'] > 300) { http_response_code(202); exit; }
+    $details = [];
+    foreach (['target', 'form', 'field', 'field_type', 'destination'] as $key) {
+        $value = $payload[$key] ?? null;
+        if (is_string($value)) $details[$key] = mb_substr($value, 0, 255);
+    }
+    $sourcePath = is_string($payload['source_path'] ?? null) ? $payload['source_path'] : '/';
+    $event = (string)$payload['event'];
+    $activityLogs->record('frontend', $event, match ($event) {
+        'ui.click' => 'Clicked an interface control',
+        'form.focus' => 'Focused a form control',
+        'form.change' => 'Changed a form control',
+        'form.submit' => 'Submitted a form',
+        'form.reset' => 'Reset a form',
+        default => 'Interacted with the website',
+    }, null, null, $details, $sourcePath);
+    http_response_code(204); exit;
 }
 
 if ($path === '/' && $method === 'GET') {
@@ -272,11 +305,11 @@ if (str_starts_with($path, '/admin/')) {
     if ($path === '/admin/activity-logs' && $method === 'GET') {
         if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
         $perPage = 25;
-        $totalCount = $propertyAudit->countAll();
+        $totalCount = $activityLogs->countAll();
         $totalPages = max(1, (int)ceil($totalCount / $perPage));
         $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
         $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
-        render('admin/activity-logs', ['items' => $propertyAudit->recent($perPage, ($page - 1) * $perPage), 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
+        render('admin/activity-logs', ['items' => $activityLogs->recent($perPage, ($page - 1) * $perPage), 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'logsAvailable' => $activityLogs->isAvailable(), 'staff' => $staff]); exit;
     }
     if ($path === '/admin/users' && $method === 'GET') {
         if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
@@ -287,7 +320,7 @@ if (str_starts_with($path, '/admin/')) {
             if ($editId !== false && $editId !== null && $editId > 0) $editingUser = $staffUsers->find((int)$editId);
             if (!$editingUser) flash('error', 'That staff account could not be found.');
         }
-        render('admin/users', ['users' => $staffUsers->all(), 'staff' => $staff, 'assignableRoles' => StaffUserRepository::assignableRoles($staff), 'createValues' => [], 'namesSchemaReady' => $staffUsers->hasNameFields(), 'editingUser' => $editingUser]); exit;
+        render('admin/users', ['users' => $staffUsers->all(), 'staff' => $staff, 'assignableRoles' => StaffUserRepository::assignableRoles($staff), 'createValues' => [], 'namesSchemaReady' => $staffUsers->hasNameFields(), 'lastLoginSchemaReady' => $staffUsers->hasLastLoginField(), 'editingUser' => $editingUser]); exit;
     }
     if ($path === '/admin/users/create' && $method === 'POST') {
         verify_csrf();
@@ -304,6 +337,7 @@ if (str_starts_with($path, '/admin/')) {
                 'staff' => $staff,
                 'assignableRoles' => StaffUserRepository::assignableRoles($staff),
                 'namesSchemaReady' => (new StaffUserRepository($db))->hasNameFields(),
+                'lastLoginSchemaReady' => (new StaffUserRepository($db))->hasLastLoginField(),
                 'createValues' => ['first_name' => formString($_POST, 'first_name', 200), 'last_name' => formString($_POST, 'last_name', 200), 'email' => formString($_POST, 'email', 254), 'role' => formString($_POST, 'role', 20)],
                 'createErrors' => $errors,
             ]); exit;
@@ -327,6 +361,7 @@ if (str_starts_with($path, '/admin/')) {
                 'staff' => $staff,
                 'assignableRoles' => StaffUserRepository::assignableRoles($staff),
                 'namesSchemaReady' => $repository->hasNameFields(),
+                'lastLoginSchemaReady' => $repository->hasLastLoginField(),
                 'editingUser' => ['id' => $id ?: null],
                 'createValues' => ['first_name' => formString($_POST, 'first_name', 200), 'last_name' => formString($_POST, 'last_name', 200), 'email' => formString($_POST, 'email', 254)],
                 'createErrors' => $errors,

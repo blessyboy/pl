@@ -4,13 +4,15 @@ declare(strict_types=1);
 final class StaffUserRepository
 {
     private ?bool $nameFieldsAvailable = null;
+    private ?bool $lastLoginAvailable = null;
 
     public function __construct(private readonly PDO $db) {}
 
     public function all(): array
     {
         $nameFields = $this->hasNameFields() ? 'first_name, last_name' : 'NULL AS first_name, NULL AS last_name';
-        return $this->db->query('SELECT id, ' . $nameFields . ', email, role, is_active, created_at FROM users ORDER BY created_at DESC, id DESC')->fetchAll();
+        $lastLogin = $this->hasLastLoginField() ? 'last_login' : 'NULL AS last_login';
+        return $this->db->query('SELECT id, ' . $nameFields . ', ' . $lastLogin . ', email, role, is_active, created_at FROM users ORDER BY created_at DESC, id DESC')->fetchAll();
     }
 
     public function find(int $id): ?array
@@ -28,6 +30,13 @@ final class StaffUserRepository
         $query = $this->db->query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME IN ('first_name','last_name')");
         $columns = $query->fetchAll(PDO::FETCH_COLUMN);
         return $this->nameFieldsAvailable = in_array('first_name', $columns, true) && in_array('last_name', $columns, true);
+    }
+
+    public function hasLastLoginField(): bool
+    {
+        if ($this->lastLoginAvailable !== null) return $this->lastLoginAvailable;
+        $query = $this->db->query("SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'last_login' LIMIT 1");
+        return $this->lastLoginAvailable = (bool)$query->fetchColumn();
     }
 
     public static function assignableRoles(array $staff): array
