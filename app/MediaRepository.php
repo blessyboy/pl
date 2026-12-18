@@ -125,6 +125,32 @@ final class MediaRepository
         }
     }
 
+    public function updateImageAltText(int $propertyId, mixed $submittedAltText): void
+    {
+        if (!is_array($submittedAltText)) throw new InvalidArgumentException('Image descriptions are invalid.');
+        $query = $this->db->prepare("SELECT id FROM property_media WHERE property_id = :property_id AND media_type IN ('featured','gallery') ORDER BY id FOR UPDATE");
+        $query->execute(['property_id' => $propertyId]);
+        $currentIds = array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
+        if (!$currentIds && !$submittedAltText) return;
+        if (count($currentIds) !== count($submittedAltText)) throw new InvalidArgumentException('Reload the property editor before updating image descriptions.');
+
+        $descriptions = [];
+        foreach ($submittedAltText as $mediaId => $altText) {
+            if (!is_scalar($mediaId) || !is_string($altText)) throw new InvalidArgumentException('Image descriptions are invalid.');
+            $id = filter_var((string)$mediaId, FILTER_VALIDATE_INT);
+            if ($id === false || !in_array((int)$id, $currentIds, true)) throw new InvalidArgumentException('Image descriptions are invalid.');
+            $description = trim($altText);
+            if (mb_strlen($description) > 255) throw new InvalidArgumentException('Image descriptions must be 255 characters or fewer.');
+            $descriptions[(int)$id] = $description;
+        }
+        if (count($descriptions) !== count($currentIds)) throw new InvalidArgumentException('Image descriptions must include every image exactly once.');
+
+        $update = $this->db->prepare("UPDATE property_media SET alt_text = :alt_text WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery')");
+        foreach ($descriptions as $mediaId => $description) {
+            $update->execute(['alt_text' => $description, 'id' => $mediaId, 'property_id' => $propertyId]);
+        }
+    }
+
     public function saveUploads(int $propertyId, array $uploads, string $altText, ?int $selectedPrimaryId): array
     {
         $storedKeys = [];

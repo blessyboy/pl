@@ -329,6 +329,7 @@ if (str_starts_with($path, '/admin/')) {
         $storedKeys = [];
         try {
             $db->beginTransaction();
+            $media->updateImageAltText($propertyId, $_POST['media_alt_text'] ?? []);
             $media->reorderGallery($propertyId, $_POST['media_order'] ?? []);
             $properties->save($data, $staff['id'], $propertyId);
             $storedKeys = $media->saveUploads($propertyId, $uploads, $data['title'], $selectedPrimary ?: null);
