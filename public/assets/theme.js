@@ -44,6 +44,11 @@
 
   window.PropertyLibraryTheme = Object.freeze({ getPreference: () => preference, setTheme });
   applyTheme();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', syncControls, { once: true });
+  } else {
+    syncControls();
+  }
 
   document.addEventListener('change', (event) => {
     const control = event.target;
@@ -52,9 +57,14 @@
     }
   });
 
-  systemPreference.addEventListener('change', () => {
+  const applySystemPreference = () => {
     if (preference === 'system') applyTheme();
-  });
+  };
+  if (typeof systemPreference.addEventListener === 'function') {
+    systemPreference.addEventListener('change', applySystemPreference);
+  } else {
+    systemPreference.addListener(applySystemPreference);
+  }
 
   window.addEventListener('storage', (event) => {
     if (event.key !== storageKey && event.key !== null) return;

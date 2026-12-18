@@ -40,6 +40,7 @@ The CMS is available at `/admin/login`. Public visitors can browse published pro
 - Staff login and logout, CSRF protection, secure sessions, and role checks
 - Shared responsive staff sidebar with property and enquiry navigation
 - Media library for uploaded property pictures with a property-linked upload flow
+- Light, dark, and system appearance preferences shared between public pages and the CMS
 - Create, edit, publish, draft, feature, and archive properties
 - Search and paginate the staff property list while keeping status filters
 - Submit listings for review, record rejection feedback, and restrict publishing actions to administrators
@@ -58,4 +59,5 @@ Property records support garage size and repeatable label/value details, shown i
 - Seed the administrator through the CLI only; do not use a public setup page.
 - Configure a least-privilege MySQL account and keep credentials in deployment secrets.
 - Configure HTTPS, backups, log retention, and rate limiting before production launch.
+- Theme preference is stored in browser `localStorage` under `pl-theme-preference`; it is shared across public and admin pages on the same browser and is not synchronized to other devices.
 - Do not import legacy listings until their authorship, field mapping, and data quality have been reviewed.
