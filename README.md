@@ -39,6 +39,7 @@ The CMS is available at `/admin/login`. Public visitors can browse published pro
 
 - Staff login and logout, CSRF protection, secure sessions, and role checks
 - Shared responsive staff sidebar with property and enquiry navigation
+- Media library for uploaded property pictures with a property-linked upload flow
 - Create, edit, publish, draft, feature, and archive properties
 - Search and paginate the staff property list while keeping status filters
 - Submit listings for review, record rejection feedback, and restrict publishing actions to administrators

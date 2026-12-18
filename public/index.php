@@ -1,6 +1,39 @@
 <?php
 declare(strict_types=1);
 
+$staticPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && str_starts_with($staticPath, '/assets/')) {
+    $assetsRoot = realpath(__DIR__ . DIRECTORY_SEPARATOR . 'assets');
+    $relativeAsset = rawurldecode(substr($staticPath, strlen('/assets/')));
+    $assetPath = $assetsRoot !== false && !str_contains($relativeAsset, "\0")
+        ? realpath($assetsRoot . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $relativeAsset))
+        : false;
+    $allowedAssetTypes = [
+        'css' => 'text/css; charset=utf-8',
+        'js' => 'text/javascript; charset=utf-8',
+        'svg' => 'image/svg+xml',
+        'webp' => 'image/webp',
+        'png' => 'image/png',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'ico' => 'image/x-icon',
+        'woff2' => 'font/woff2',
+    ];
+    $extension = strtolower(pathinfo($relativeAsset, PATHINFO_EXTENSION));
+    if ($assetsRoot === false || $assetPath === false || !is_file($assetPath)
+        || !str_starts_with($assetPath, $assetsRoot . DIRECTORY_SEPARATOR)
+        || !isset($allowedAssetTypes[$extension])) {
+        http_response_code(404);
+        exit;
+    }
+    header('Content-Type: ' . $allowedAssetTypes[$extension]);
+    header('Content-Length: ' . (string)filesize($assetPath));
+    header('Cache-Control: no-cache, must-revalidate');
+    header('X-Content-Type-Options: nosniff');
+    readfile($assetPath);
+    exit;
+}
+
 require dirname(__DIR__) . '/app/bootstrap.php';
 
 $db = Database::connection();
@@ -230,6 +263,57 @@ if (str_starts_with($path, '/admin/')) {
         $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
         $items = $properties->search($filters, false, $perPage, ($page - 1) * $perPage);
         render('admin/properties', ['items' => $items, 'statusFilter' => $statusFilter, 'searchQuery' => $searchQuery, 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
+    }
+    if ($path === '/admin/media' && $method === 'GET') {
+        $perPage = 30;
+        $totalCount = $media->countLibraryImages();
+        $totalPages = max(1, (int)ceil($totalCount / $perPage));
+        $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+        $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
+        render('admin/media', ['items' => $media->library($perPage, ($page - 1) * $perPage), 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
+    }
+    if ($path === '/admin/media/upload' && $method === 'GET') {
+        render('admin/media-upload', ['properties' => $properties->forMediaUpload(), 'selectedPropertyId' => null, 'altText' => '', 'errors' => [], 'staff' => $staff]); exit;
+    }
+    if ($path === '/admin/media/upload' && $method === 'POST') {
+        verify_csrf();
+        $selectedPropertyId = filter_var($_POST['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $selectedPropertyId = $selectedPropertyId === false ? null : $selectedPropertyId;
+        $property = $selectedPropertyId ? $properties->findById($selectedPropertyId) : null;
+        $errors = [];
+        if (!$property) $errors[] = 'Choose a property for these images.';
+        [$uploads, $uploadErrors] = $media->prepareUploads($_FILES);
+        $errors = array_merge($errors, $uploadErrors);
+        if (!$uploads && !$uploadErrors) $errors[] = 'Choose at least one image to upload.';
+        $altText = formString($_POST, 'alt_text', 255);
+        $viewData = ['properties' => $properties->forMediaUpload(), 'selectedPropertyId' => $selectedPropertyId, 'altText' => $altText, 'errors' => $errors, 'staff' => $staff];
+        if ($errors) { render('admin/media-upload', $viewData); exit; }
+
+        $storedKeys = [];
+        try {
+            $db->beginTransaction();
+            $storedKeys = $media->saveUploads((int)$property['id'], $uploads, $altText, null);
+            $statusChanged = $staff['role'] !== 'admin' && $property['publication_status'] === 'published';
+            if ($statusChanged) {
+                $statusUpdate = $db->prepare("UPDATE properties SET publication_status = 'pending_review', published_at = NULL WHERE id = :id AND publication_status = 'published'");
+                $statusUpdate->execute(['id' => (int)$property['id']]);
+                if ($statusUpdate->rowCount() !== 1) throw new RuntimeException('The listing status changed while images were uploading.');
+            }
+            $count = count($storedKeys);
+            $summary = $statusChanged
+                ? 'Uploaded ' . $count . ' image' . ($count === 1 ? '' : 's') . ' and sent listing for review'
+                : 'Uploaded ' . $count . ' image' . ($count === 1 ? '' : 's');
+            $propertyAudit->record((int)$property['id'], $property['title'], $staff['id'], $staff['email'], $statusChanged ? 'status_changed' : 'updated', $summary, $statusChanged ? ['media', 'publication_status'] : ['media'], $statusChanged ? 'published' : null, $statusChanged ? 'pending_review' : null);
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            $media->deleteStoredFiles($storedKeys);
+            error_log('Media upload failed: ' . $error->getMessage());
+            $viewData['errors'][] = 'The images could not be saved. Please try again.';
+            render('admin/media-upload', $viewData); exit;
+        }
+        flash('success', 'Images uploaded to ' . $property['title'] . '.');
+        redirect('/admin/media');
     }
     if ($path === '/admin/enquiries' && $method === 'GET') {
         $allowedStatuses = ['new', 'in_progress', 'resolved', 'spam'];

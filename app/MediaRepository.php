@@ -94,6 +94,20 @@ final class MediaRepository
         return $query->fetchAll();
     }
 
+    public function library(int $limit = 30, int $offset = 0): array
+    {
+        $query = $this->db->prepare("SELECT m.id, m.property_id, m.media_type, m.original_name, m.mime_type, m.file_size, m.alt_text, m.created_at, p.title AS property_title, p.publication_status FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.media_type IN ('featured','gallery','floor_plan') AND m.mime_type LIKE 'image/%' ORDER BY m.created_at DESC, m.id DESC LIMIT :limit OFFSET :offset");
+        $query->bindValue(':limit', max(1, min($limit, 100)), PDO::PARAM_INT);
+        $query->bindValue(':offset', max(0, $offset), PDO::PARAM_INT);
+        $query->execute();
+        return $query->fetchAll();
+    }
+
+    public function countLibraryImages(): int
+    {
+        return (int)$this->db->query("SELECT COUNT(*) FROM property_media WHERE media_type IN ('featured','gallery','floor_plan') AND mime_type LIKE 'image/%'")->fetchColumn();
+    }
+
     public function reorderGallery(int $propertyId, mixed $submittedOrder): bool
     {
         if (!is_array($submittedOrder)) throw new InvalidArgumentException('Gallery order is invalid.');

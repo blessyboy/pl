@@ -111,6 +111,12 @@ final class PropertyRepository
         return (int) $query->fetchColumn();
     }
 
+    public function forMediaUpload(): array
+    {
+        $query = $this->db->query('SELECT id, title, publication_status FROM properties ORDER BY title, id');
+        return $query->fetchAll();
+    }
+
     private function slugExists(string $slug, ?int $excludeId): bool
     {
         $sql = 'SELECT 1 FROM properties WHERE slug = :slug' . ($excludeId ? ' AND id <> :id' : '') . ' LIMIT 1';
