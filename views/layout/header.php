@@ -9,8 +9,28 @@
   <link href="/assets/app.css?v=<?= is_file(APP_ROOT . '/public/assets/app.css') ? (int)filemtime(APP_ROOT . '/public/assets/app.css') : 1 ?>" rel="stylesheet">
 </head>
 <body class="<?= !empty($isAdminLayout) ? 'admin-body' : '' ?>">
-<?php if (empty($isAdminLayout)): ?><nav class="navbar navbar-expand-lg bg-white border-bottom"><div class="container py-2">
-  <a class="navbar-brand text-success" href="/">Property Library</a>
-  <div class="ms-auto d-flex flex-wrap gap-3 align-items-center"><a class="link-dark text-decoration-none" href="/?transaction_type=sale">Buy</a><a class="link-dark text-decoration-none" href="/?transaction_type=rent">Rent</a><?php $themeSwitcherId = 'public-theme'; require APP_ROOT . '/views/layout/theme-switcher.php'; ?><a class="btn btn-outline-success btn-sm" href="/admin/login">Staff login</a></div>
-</div></nav><?php endif ?>
+<?php if (empty($isAdminLayout)): ?>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-logo" href="/" aria-label="Property Library home"><img src="/assets/pl-logo.png" alt="Property Library"></a>
+    <button class="site-nav-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="site-navigation" data-site-nav-toggle><span></span><span></span><span></span></button>
+    <nav class="site-navigation" id="site-navigation" aria-label="Main navigation" data-site-navigation>
+      <button class="site-navigation-close" type="button" data-site-nav-close>Close menu <span aria-hidden="true">×</span></button>
+      <ul class="site-menu">
+        <?php foreach (($publicMenu ?? []) as $item): $hasChildren = !empty($item['children']); $destination = (string)($item['destination_url'] ?? ''); $isExternal = str_starts_with($destination, 'http'); $currentUrl = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_QUERY) ?: ''; $destinationQuery = parse_url($destination, PHP_URL_QUERY) ?: ''; parse_str($currentUrl, $currentParams); parse_str($destinationQuery, $destinationParams); $queryMatches = true; foreach ($destinationParams as $key => $value) if (($currentParams[$key] ?? null) !== $value) $queryMatches = false; $isActive = !$isExternal && parse_url($destination, PHP_URL_PATH) === (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/') && $queryMatches; ?>
+          <li class="site-menu-item <?= $hasChildren ? 'has-children' : '' ?> <?= $isActive ? 'is-active' : '' ?>">
+            <div class="site-menu-parent">
+              <?php if (!empty($item['destination_url'])): ?><a href="<?= e($item['destination_url']) ?>" <?= $isActive ? 'aria-current="page"' : '' ?> <?= $item['link_target']==='_blank' ? 'target="_blank" rel="noopener noreferrer"' : '' ?>><?php if (!empty($item['menu_icon'])): ?><span class="site-menu-icon" aria-hidden="true"><?= e($item['menu_icon']) ?></span><?php endif ?><?= e($item['title']) ?></a><?php else: ?><span><?= e($item['title']) ?></span><?php endif ?>
+              <?php if ($hasChildren): ?><button type="button" aria-label="Toggle <?= e($item['title']) ?> submenu" aria-expanded="false" data-site-dropdown-toggle><span aria-hidden="true">⌄</span></button><?php endif ?>
+            </div>
+            <?php if ($hasChildren): ?><ul class="site-submenu" hidden><?php foreach ($item['children'] as $child): ?><li><a href="<?= e($child['destination_url'] ?? '#') ?>" <?= ($child['link_target']??'_self')==='_blank' ? 'target="_blank" rel="noopener noreferrer"' : '' ?>><?= e($child['title']) ?></a></li><?php endforeach ?></ul><?php endif ?>
+          </li>
+        <?php endforeach ?>
+      </ul>
+    </nav>
+    <?php $themeSwitcherId = 'public-theme'; require APP_ROOT . '/views/layout/theme-switcher.php'; ?>
+  </div>
+</header>
+<script src="/assets/menu-management.js?v=<?= is_file(APP_ROOT . '/public/assets/menu-management.js') ? (int)filemtime(APP_ROOT . '/public/assets/menu-management.js') : 1 ?>" defer></script>
+<?php endif ?>
 <main class="<?= !empty($isAdminLayout) ? 'admin-page' : '' ?>">

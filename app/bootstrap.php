@@ -20,6 +20,7 @@ require_once APP_ROOT . '/app/Database.php';
 require_once APP_ROOT . '/app/Auth.php';
 require_once APP_ROOT . '/app/PropertyRepository.php';
 require_once APP_ROOT . '/app/MediaRepository.php';
+require_once APP_ROOT . '/app/NavigationRepository.php';
 require_once APP_ROOT . '/app/PropertyAuditRepository.php';
 
 session_name('pl_session');

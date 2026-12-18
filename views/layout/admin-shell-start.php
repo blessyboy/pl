@@ -29,6 +29,7 @@ $propertySectionActive = $activeAdminNav === 'properties';
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg><span>Media</span><span class="admin-menu-chevron" aria-hidden="true">›</span>
         </a>
         <?php if ($activeAdminNav === 'media'): ?><div class="admin-submenu"><a href="/admin/media" class="<?= ($title ?? '') === 'Media Library' ? 'is-current' : '' ?>">Library</a><a href="/admin/media/upload" class="<?= ($title ?? '') === 'Add Media File' ? 'is-current' : '' ?>">Add Media File</a></div><?php endif ?>
+        <a class="admin-menu-link <?= $activeAdminNav === 'menus' ? 'is-active' : '' ?>" href="/admin/menus" <?= $activeAdminNav === 'menus' ? 'aria-current="page"' : '' ?>><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 6v.01M8 12v.01M8 18v.01"/></svg><span>Menu Management</span></a>
         <a class="admin-menu-link <?= $activeAdminNav === 'enquiries' ? 'is-active' : '' ?>" href="/admin/enquiries" <?= $activeAdminNav === 'enquiries' ? 'aria-current="page"' : '' ?>>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12H8l-4 3zM8 9h8M8 13h5"/></svg><span>Enquiries</span>
         </a>

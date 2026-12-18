@@ -39,6 +39,7 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 $db = Database::connection();
 $properties = new PropertyRepository($db);
 $media = new MediaRepository($db);
+$navigation = new NavigationRepository($db);
 $propertyAudit = new PropertyAuditRepository($db);
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -46,6 +47,11 @@ $path = rtrim($path, '/') ?: '/';
 
 function render(string $template, array $data = []): void
 {
+    global $navigation;
+    if (!str_starts_with($template, 'admin/')) {
+        $data['publicMenu'] ??= $navigation->publicMenu(Auth::user(), 'header');
+        $data['footerMenu'] ??= $navigation->publicMenu(Auth::user(), 'footer');
+    }
     extract($data, EXTR_SKIP);
     require APP_ROOT . '/views/' . $template . '.php';
 }
@@ -232,6 +238,37 @@ if ($path === '/admin/logout' && $method === 'POST') {
 
 if (str_starts_with($path, '/admin/')) {
     $staff = Auth::requireStaff();
+    if ($path === '/admin/menus' && $method === 'GET') {
+        $menuItems = $navigation->all();
+        $editingMenu = isset($_GET['edit']) ? $navigation->find((int)$_GET['edit']) : null;
+        $menuErrors = [];
+        render('admin/menus', ['items'=>$menuItems, 'editingMenu'=>$editingMenu, 'errors'=>$menuErrors, 'staff'=>$staff]); exit;
+    }
+    if ($path === '/admin/menus/save' && $method === 'POST') {
+        verify_csrf();
+        $id = filter_var($_POST['id'] ?? '', FILTER_VALIDATE_INT);
+        try {
+            $savedId = $navigation->save($_POST, $id === false || $id < 1 ? null : $id, $staff['id']);
+            flash('success', 'Menu item saved. Published changes are live on the website.'); redirect('/admin/menus?edit=' . $savedId);
+        } catch (Throwable $error) {
+            $errors = $error instanceof InvalidArgumentException ? [$error->getMessage()] : ['The menu item could not be saved. Check that its slug is unique.'];
+            if (!$error instanceof InvalidArgumentException) error_log('Menu save failed: ' . $error->getMessage());
+            render('admin/menus', ['items'=>$navigation->all(), 'editingMenu'=>array_merge($_POST, ['id'=>$id ?: null]), 'errors'=>$errors, 'staff'=>$staff]); exit;
+        }
+    }
+    if ($path === '/admin/menus/reorder' && $method === 'POST') {
+        verify_csrf();
+        try { $navigation->reorder(is_array($_POST['item_ids'] ?? null) ? $_POST['item_ids'] : []); flash('success', 'Menu order saved.'); }
+        catch (Throwable $error) { flash('error', $error instanceof InvalidArgumentException ? $error->getMessage() : 'Menu order could not be saved.'); }
+        redirect('/admin/menus');
+    }
+    if ($path === '/admin/menus/delete' && $method === 'POST') {
+        verify_csrf();
+        if ($staff['role'] !== 'admin') { http_response_code(403); exit('Administrator permission required.'); }
+        $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($id !== false && $id !== null) $navigation->delete((int)$id);
+        flash('success', 'Menu item and its nested items deleted.'); redirect('/admin/menus');
+    }
     if ($path === '/admin/properties/preview' && $method === 'POST') {
         verify_csrf();
         [$previewProperty, $errors] = propertyFormData($_POST);

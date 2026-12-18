@@ -29,8 +29,8 @@ $property = [
 ];
 $filters = ['q' => '', 'location' => '', 'transaction_type' => '', 'property_type' => '', 'min_price' => '', 'max_price' => ''];
 $views = [
-    'catalog.php' => ['items' => [], 'filters' => $filters, 'page' => 1, 'totalPages' => 1, 'totalCount' => 0, 'queryParams' => [], 'catalogTitle' => 'Find a property', 'catalogHeadline' => 'Find a place to call home', 'catalogIntro' => 'Browse properties.'],
-    'property.php' => ['property' => $property, 'images' => [], 'floorPlans' => []],
+    'catalog.php' => ['items' => [], 'filters' => $filters, 'page' => 1, 'totalPages' => 1, 'totalCount' => 0, 'queryParams' => [], 'catalogTitle' => 'Find a property', 'catalogHeadline' => 'Find a place to call home', 'catalogIntro' => 'Browse properties.', 'publicMenu' => [], 'footerMenu' => []],
+    'property.php' => ['property' => $property, 'images' => [], 'floorPlans' => [], 'publicMenu' => [], 'footerMenu' => []],
     'not-found.php' => [],
     'admin/login.php' => [],
     'admin/properties.php' => ['items' => [], 'statusFilter' => '', 'searchQuery' => '', 'totalCount' => 0, 'page' => 1, 'totalPages' => 1, 'staff' => $staff],
@@ -39,6 +39,7 @@ $views = [
     'admin/enquiries.php' => ['items' => [], 'statusFilter' => '', 'staff' => $staff],
     'admin/media.php' => ['items' => [], 'totalCount' => 0, 'page' => 1, 'totalPages' => 1, 'filters' => ['type' => '', 'date' => '', 'q' => ''], 'months' => [], 'staff' => $staff],
     'admin/media-upload.php' => ['altText' => '', 'errors' => [], 'staff' => $staff],
+    'admin/menus.php' => ['items' => [], 'editingMenu' => null, 'errors' => [], 'staff' => $staff],
 ];
 
 foreach ($views as $view => $data) {
