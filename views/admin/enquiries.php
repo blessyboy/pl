@@ -1,10 +1,4 @@
-<?php $title = 'Enquiries'; require APP_ROOT . '/views/layout/header.php'; ?>
-<div class="admin-nav text-white">
-  <div class="container py-3 d-flex justify-content-between align-items-center flex-wrap gap-3">
-    <div class="d-flex gap-3 align-items-center"><strong>Property Library CMS</strong><a class="link-light" href="/admin/properties">Properties</a><a class="link-light" href="/admin/enquiries" aria-current="page">Enquiries</a></div>
-    <form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="btn btn-sm btn-outline-light">Sign out</button></form>
-  </div>
-</div>
+<?php $title = 'Enquiries'; $activeAdminNav = 'enquiries'; require APP_ROOT . '/views/layout/admin-shell-start.php'; ?>
 <div class="container py-5">
   <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end gap-3 mb-4">
     <div><h1 class="h2 mb-1">Enquiries</h1><p class="text-muted-strong mb-0">Review messages and track follow-up. Showing up to 100 recent enquiries.</p></div>
@@ -33,4 +27,5 @@
     </tbody></table>
   </div></div>
 </div>
+<?php require APP_ROOT . '/views/layout/admin-shell-end.php'; ?>
 <?php require APP_ROOT . '/views/layout/footer.php'; ?>

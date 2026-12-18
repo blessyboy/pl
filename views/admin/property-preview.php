@@ -1,6 +1,6 @@
-<?php $title = 'Property preview'; require APP_ROOT . '/views/layout/header.php'; ?>
-<div class="admin-nav text-white"><div class="container py-3 d-flex justify-content-between align-items-center flex-wrap gap-3"><div><strong>Staff preview</strong><span class="ms-3 small">This listing is private and has not been published.</span></div><a class="btn btn-sm btn-outline-light" href="/admin/properties<?= !empty($property['id']) ? '/' . (int)$property['id'] . '/edit' : '/new' ?>">Return to editor</a></div></div>
+<?php $title = 'Property preview'; $activeAdminNav = 'properties'; require APP_ROOT . '/views/layout/admin-shell-start.php'; ?>
 <div class="container py-4">
+  <div class="alert alert-info d-flex justify-content-between align-items-center gap-3 flex-wrap" role="status"><span><strong>Staff preview</strong> · This listing is private and has not been published.</span><a class="btn btn-sm btn-outline-success" href="/admin/properties<?= !empty($property['id']) ? '/' . (int)$property['id'] . '/edit' : '/new' ?>">Return to editor</a></div>
   <?php if ($errors): ?><div class="alert alert-danger" role="alert"><strong>Preview could not be generated:</strong><ul class="mb-0 mt-2"><?php foreach ($errors as $error): ?><li><?= e($error) ?></li><?php endforeach ?></ul><p class="mt-2 mb-0">Return to the editor to correct these fields.</p></div><?php endif ?>
   <div class="row g-5 mt-1"><div class="col-lg-8">
     <?php if ($images): ?><div class="row g-3 mb-4"><?php foreach ($images as $image): ?><div class="col-12"><img class="property-gallery-img" src="/media/<?= (int)$image['id'] ?>" alt="<?= e($image['alt_text'] ?? $property['title']) ?>"></div><?php endforeach ?></div><?php else: ?><div class="property-placeholder rounded-4 mb-4" style="min-height:380px">Listing photos appear here after saving</div><?php endif ?>
@@ -15,4 +15,5 @@
     <h2 class="h4 mt-4">Description</h2><div class="property-description"><?= nl2br(e($property['description'])) ?></div>
   </div><aside class="col-lg-4"><div class="bg-white rounded-4 shadow-sm p-4 sticky-top" style="top:1rem"><div class="text-muted-strong">Price</div><div class="h3 text-success fw-bold mb-4"><?= e(property_price($property)) ?></div><p class="text-muted-strong mb-0">The enquiry form will be available after this listing is published.</p></div></aside></div>
 </div>
+<?php require APP_ROOT . '/views/layout/admin-shell-end.php'; ?>
 <?php require APP_ROOT . '/views/layout/footer.php'; ?>

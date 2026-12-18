@@ -22,9 +22,9 @@ if (isset($property['detail_title'], $property['detail_value']) && is_array($pro
     }
 }
 if (!$detailRows) $detailRows = [['title'=>'','value'=>'']];
-require APP_ROOT . '/views/layout/header.php';
+$activeAdminNav = 'properties';
+require APP_ROOT . '/views/layout/admin-shell-start.php';
 ?>
-<div class="admin-nav text-white"><div class="container py-3 d-flex justify-content-between"><a class="text-white text-decoration-none" href="/admin/properties">Properties</a><form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="btn btn-sm btn-outline-light">Sign out</button></form></div></div>
 <div class="container py-5">
   <h1 class="h2 mb-4"><?= $isEdit ? 'Edit property' : 'Add a property' ?></h1>
   <?php if ($errors): ?><div class="alert alert-danger" role="alert"><strong>Please correct these fields:</strong><ul class="mb-0 mt-2"><?php foreach ($errors as $error): ?><li><?= e($error) ?></li><?php endforeach ?></ul></div><?php endif ?>
@@ -95,4 +95,5 @@ require APP_ROOT . '/views/layout/header.php';
   </form>
 </div>
 <script src="/assets/property-form.js" defer></script>
+<?php require APP_ROOT . '/views/layout/admin-shell-end.php'; ?>
 <?php require APP_ROOT . '/views/layout/footer.php'; ?>

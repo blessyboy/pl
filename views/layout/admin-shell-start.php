@@ -1,0 +1,37 @@
+<?php
+$isAdminLayout = true;
+$activeAdminNav = $activeAdminNav ?? 'properties';
+require APP_ROOT . '/views/layout/header.php';
+$propertySectionActive = $activeAdminNav === 'properties';
+?>
+<div class="admin-layout">
+  <header class="admin-topbar">
+    <button class="admin-menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="admin-sidebar" data-admin-menu-toggle>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+    </button>
+    <a class="admin-topbar-brand" href="/admin/properties"><span class="admin-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7M7 10h.01M17 10h.01"/></svg></span><span>Property Library <small>CONTENT MANAGEMENT</small></span></a>
+    <div class="admin-topbar-spacer"></div>
+    <a class="admin-view-site" href="/" target="_blank" rel="noopener">View website <span aria-hidden="true">↗</span></a>
+    <span class="admin-topbar-user" title="Signed in as <?= e($staff['email'] ?? '') ?>"><?= e(strtoupper(substr((string)($staff['email'] ?? 'U'), 0, 1))) ?></span>
+  </header>
+  <div class="admin-workspace">
+    <button class="admin-sidebar-backdrop" type="button" aria-label="Close navigation menu" data-admin-sidebar-backdrop hidden></button>
+    <aside class="admin-sidebar" id="admin-sidebar" aria-label="Admin navigation">
+      <div class="admin-sidebar-heading"><span>WORKSPACE</span><span class="admin-role-badge"><?= e(ucfirst((string)($staff['role'] ?? 'staff'))) ?></span></div>
+      <nav class="admin-menu">
+        <div class="admin-menu-label">MANAGE</div>
+        <a class="admin-menu-link <?= $propertySectionActive ? 'is-active' : '' ?>" href="/admin/properties" <?= $propertySectionActive ? 'aria-current="page"' : '' ?>>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5M5.5 9v11h13V9M9 20v-6h6v6"/></svg><span>Properties</span><span class="admin-menu-chevron" aria-hidden="true">›</span>
+        </a>
+        <?php if ($propertySectionActive): ?><div class="admin-submenu"><a href="/admin/properties" class="<?= in_array($title ?? '', ['Manage properties'], true) ? 'is-current' : '' ?>">All properties</a><a href="/admin/properties/new" class="<?= ($title ?? '') === 'Add a property' ? 'is-current' : '' ?>">Add property</a></div><?php endif ?>
+        <a class="admin-menu-link <?= $activeAdminNav === 'enquiries' ? 'is-active' : '' ?>" href="/admin/enquiries" <?= $activeAdminNav === 'enquiries' ? 'aria-current="page"' : '' ?>>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 3zM8 9h8M8 13h5"/></svg><span>Enquiries</span>
+        </a>
+      </nav>
+      <div class="admin-sidebar-bottom">
+        <div class="admin-account"><span class="admin-account-avatar"><?= e(strtoupper(substr((string)($staff['email'] ?? 'U'), 0, 1))) ?></span><span class="admin-account-copy"><strong><?= e($staff['email'] ?? 'Staff account') ?></strong><small><?= e(ucfirst((string)($staff['role'] ?? 'staff'))) ?> account</small></span></div>
+        <form method="post" action="/admin/logout"><input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>"><button class="admin-signout" type="submit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>Sign out</button></form>
+      </div>
+    </aside>
+    <div class="admin-content">
+<script src="/assets/admin-layout.js" defer></script>

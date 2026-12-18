@@ -38,7 +38,9 @@ The CMS is available at `/admin/login`. Public visitors can browse published pro
 ## First module scope
 
 - Staff login and logout, CSRF protection, secure sessions, and role checks
+- Shared responsive staff sidebar with property and enquiry navigation
 - Create, edit, publish, draft, feature, and archive properties
+- Search and paginate the staff property list while keeping status filters
 - Submit listings for review, record rejection feedback, and restrict publishing actions to administrators
 - Private property change history with actor, timestamp, status transitions, and changed field names
 - Preview listing details privately before publishing

@@ -221,8 +221,15 @@ if (str_starts_with($path, '/admin/')) {
     if ($method === 'GET' && ($path === '/admin' || $path === '/admin/properties')) {
         $statusFilter = formString($_GET, 'status', 30);
         if (!in_array($statusFilter, ['', 'draft', 'pending_review', 'rejected', 'published', 'archived'], true)) $statusFilter = '';
-        $items = $properties->search(['status' => $statusFilter], false, 100, 0);
-        render('admin/properties', ['items' => $items, 'statusFilter' => $statusFilter, 'staff' => $staff]); exit;
+        $searchQuery = formString($_GET, 'q', 120);
+        $filters = ['status' => $statusFilter, 'q' => $searchQuery];
+        $totalCount = $properties->countMatching($filters, false);
+        $perPage = 25;
+        $totalPages = max(1, (int)ceil($totalCount / $perPage));
+        $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+        $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
+        $items = $properties->search($filters, false, $perPage, ($page - 1) * $perPage);
+        render('admin/properties', ['items' => $items, 'statusFilter' => $statusFilter, 'searchQuery' => $searchQuery, 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
     }
     if ($path === '/admin/enquiries' && $method === 'GET') {
         $allowedStatuses = ['new', 'in_progress', 'resolved', 'spam'];

@@ -7,9 +7,9 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
   <link href="/assets/app.css" rel="stylesheet">
 </head>
-<body>
-<nav class="navbar navbar-expand-lg bg-white border-bottom"><div class="container py-2">
+<body class="<?= !empty($isAdminLayout) ? 'admin-body' : '' ?>">
+<?php if (empty($isAdminLayout)): ?><nav class="navbar navbar-expand-lg bg-white border-bottom"><div class="container py-2">
   <a class="navbar-brand text-success" href="/">Property Library</a>
   <div class="ms-auto d-flex gap-3 align-items-center"><a class="link-dark text-decoration-none" href="/?transaction_type=sale">Buy</a><a class="link-dark text-decoration-none" href="/?transaction_type=rent">Rent</a><a class="btn btn-outline-success btn-sm" href="/admin/login">Staff login</a></div>
-</div></nav>
-<main>
+</div></nav><?php endif ?>
+<main class="<?= !empty($isAdminLayout) ? 'admin-page' : '' ?>">
