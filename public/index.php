@@ -265,35 +265,65 @@ if (str_starts_with($path, '/admin/')) {
         render('admin/properties', ['items' => $items, 'statusFilter' => $statusFilter, 'searchQuery' => $searchQuery, 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
     }
     if ($path === '/admin/media' && $method === 'GET') {
+        $filters = ['type' => formString($_GET, 'type', 20), 'date' => formString($_GET, 'date', 7), 'q' => formString($_GET, 'q', 120)];
+        if (!in_array($filters['type'], ['', 'images', 'documents', 'pdfs'], true)) $filters['type'] = '';
         $perPage = 30;
-        $totalCount = $media->countLibraryImages();
+        $totalCount = $media->countLibraryImages($filters);
         $totalPages = max(1, (int)ceil($totalCount / $perPage));
         $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
         $page = min($totalPages, max(1, $requestedPage === false ? 1 : $requestedPage));
-        render('admin/media', ['items' => $media->library($perPage, ($page - 1) * $perPage), 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'staff' => $staff]); exit;
+        render('admin/media', ['items' => $media->library($perPage, ($page - 1) * $perPage, $filters), 'totalCount' => $totalCount, 'page' => $page, 'totalPages' => $totalPages, 'filters' => $filters, 'months' => $media->libraryDates(), 'staff' => $staff]); exit;
+    }
+    if (preg_match('#^/admin/media/(\\d+)$#', $path, $match) && $method === 'GET') {
+        header('Content-Type: application/json; charset=utf-8');
+        $item = $media->findLibraryItem((int)$match[1]);
+        if (!$item) { http_response_code(404); echo json_encode(['error' => 'Media not found.']); exit; }
+        echo json_encode(['item' => $item, 'url' => '/media/' . (int)$item['id']], JSON_THROW_ON_ERROR); exit;
+    }
+    if (preg_match('#^/admin/media/(\\d+)/details$#', $path, $match) && $method === 'POST') {
+        verify_csrf();
+        $id = (int)$match[1]; $alt = formString($_POST, 'alt_text', 255);
+        if (!$media->updateLibraryAltText($id, $alt)) { http_response_code(422); echo 'Unable to update this media description.'; exit; }
+        flash('success', 'Media details updated.'); redirect('/admin/media');
+    }
+    if (preg_match('#^/admin/media/(\\d+)/delete$#', $path, $match) && $method === 'POST') {
+        verify_csrf();
+        $item = $media->findLibraryItem((int)$match[1]);
+        if (!$item || !$media->remove((int)$match[1], $item['property_id'] === null ? null : (int)$item['property_id'])) { http_response_code(404); render('not-found'); exit; }
+        $property = $item['property_id'] === null ? null : $properties->findById((int)$item['property_id']);
+        if ($property) $propertyAudit->record((int)$property['id'], $property['title'], $staff['id'], $staff['email'], 'updated', 'Removed a media file from the library', ['media']);
+        flash('success', 'Media file deleted.'); redirect('/admin/media');
+    }
+    if ($path === '/admin/media/bulk-delete' && $method === 'POST') {
+        verify_csrf();
+        $ids = is_array($_POST['media_ids'] ?? null) ? array_slice(array_unique(array_map('intval', $_POST['media_ids'])), 0, 100) : [];
+        $deleted = 0;
+        foreach ($ids as $id) { $item = $media->findLibraryItem($id); if ($item && $media->remove($id, $item['property_id'] === null ? null : (int)$item['property_id'])) $deleted++; }
+        flash('success', $deleted . ' media file' . ($deleted === 1 ? '' : 's') . ' deleted.'); redirect('/admin/media');
     }
     if ($path === '/admin/media/upload' && $method === 'GET') {
-        render('admin/media-upload', ['properties' => $properties->forMediaUpload(), 'selectedPropertyId' => null, 'altText' => '', 'errors' => [], 'staff' => $staff]); exit;
+        render('admin/media-upload', ['altText' => '', 'errors' => [], 'staff' => $staff]); exit;
     }
     if ($path === '/admin/media/upload' && $method === 'POST') {
         verify_csrf();
-        $selectedPropertyId = filter_var($_POST['property_id'] ?? null, FILTER_VALIDATE_INT);
-        $selectedPropertyId = $selectedPropertyId === false ? null : $selectedPropertyId;
+        $propertyValue = formString($_POST, 'property_id', 20);
+        $selectedPropertyId = $propertyValue === '' ? null : filter_var($propertyValue, FILTER_VALIDATE_INT);
+        if ($selectedPropertyId === false || $selectedPropertyId === 0) $selectedPropertyId = -1;
         $property = $selectedPropertyId ? $properties->findById($selectedPropertyId) : null;
         $errors = [];
-        if (!$property) $errors[] = 'Choose a property for these images.';
+        if ($selectedPropertyId !== null && !$property) $errors[] = 'The selected property could not be found.';
         [$uploads, $uploadErrors] = $media->prepareUploads($_FILES);
         $errors = array_merge($errors, $uploadErrors);
         if (!$uploads && !$uploadErrors) $errors[] = 'Choose at least one image to upload.';
         $altText = formString($_POST, 'alt_text', 255);
-        $viewData = ['properties' => $properties->forMediaUpload(), 'selectedPropertyId' => $selectedPropertyId, 'altText' => $altText, 'errors' => $errors, 'staff' => $staff];
+        $viewData = ['altText' => $altText, 'errors' => $errors, 'staff' => $staff];
         if ($errors) { render('admin/media-upload', $viewData); exit; }
 
         $storedKeys = [];
         try {
             $db->beginTransaction();
-            $storedKeys = $media->saveUploads((int)$property['id'], $uploads, $altText, null);
-            $statusChanged = $staff['role'] !== 'admin' && $property['publication_status'] === 'published';
+            $storedKeys = $media->saveUploads($property ? (int)$property['id'] : null, $uploads, $altText, null);
+            $statusChanged = $property !== null && $staff['role'] !== 'admin' && $property['publication_status'] === 'published';
             if ($statusChanged) {
                 $statusUpdate = $db->prepare("UPDATE properties SET publication_status = 'pending_review', published_at = NULL WHERE id = :id AND publication_status = 'published'");
                 $statusUpdate->execute(['id' => (int)$property['id']]);
@@ -303,7 +333,7 @@ if (str_starts_with($path, '/admin/')) {
             $summary = $statusChanged
                 ? 'Uploaded ' . $count . ' image' . ($count === 1 ? '' : 's') . ' and sent listing for review'
                 : 'Uploaded ' . $count . ' image' . ($count === 1 ? '' : 's');
-            $propertyAudit->record((int)$property['id'], $property['title'], $staff['id'], $staff['email'], $statusChanged ? 'status_changed' : 'updated', $summary, $statusChanged ? ['media', 'publication_status'] : ['media'], $statusChanged ? 'published' : null, $statusChanged ? 'pending_review' : null);
+            if ($property) $propertyAudit->record((int)$property['id'], $property['title'], $staff['id'], $staff['email'], $statusChanged ? 'status_changed' : 'updated', $summary, $statusChanged ? ['media', 'publication_status'] : ['media'], $statusChanged ? 'published' : null, $statusChanged ? 'pending_review' : null);
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
@@ -312,7 +342,7 @@ if (str_starts_with($path, '/admin/')) {
             $viewData['errors'][] = 'The images could not be saved. Please try again.';
             render('admin/media-upload', $viewData); exit;
         }
-        flash('success', 'Images uploaded to ' . $property['title'] . '.');
+        flash('success', count($storedKeys) . ' image' . (count($storedKeys) === 1 ? '' : 's') . ($property ? ' uploaded to ' . $property['title'] . '.' : ' added to the media library.'));
         redirect('/admin/media');
     }
     if ($path === '/admin/enquiries' && $method === 'GET') {

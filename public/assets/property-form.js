@@ -50,6 +50,19 @@ document.addEventListener('click', (event) => {
   }
 });
 
+const statusSelect = document.querySelector('#status[name="publication_status"]');
+const rejectionReason = document.querySelector('[data-rejection-reason]');
+const rejectionInput = rejectionReason?.querySelector('textarea');
+if (statusSelect && rejectionReason) {
+  const syncRejectionReason = () => {
+    const rejected = statusSelect.value === 'rejected';
+    rejectionReason.hidden = !rejected;
+    if (rejectionInput) rejectionInput.required = rejected;
+  };
+  statusSelect.addEventListener('change', syncRejectionReason);
+  syncRejectionReason();
+}
+
 document.querySelectorAll('[data-gallery-list]').forEach((list) => {
   const items = [...list.querySelectorAll('[data-gallery-item]')];
   items.forEach((item, index) => {

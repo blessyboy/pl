@@ -37,8 +37,8 @@ $views = [
     'admin/property-form.php' => ['property' => $property, 'media' => [], 'documents' => [], 'auditLog' => [], 'errors' => [], 'staff' => $staff],
     'admin/property-preview.php' => ['property' => $property, 'images' => [], 'floorPlans' => [], 'errors' => [], 'staff' => $staff],
     'admin/enquiries.php' => ['items' => [], 'statusFilter' => '', 'staff' => $staff],
-    'admin/media.php' => ['items' => [], 'totalCount' => 0, 'page' => 1, 'totalPages' => 1, 'staff' => $staff],
-    'admin/media-upload.php' => ['properties' => [], 'selectedPropertyId' => null, 'altText' => '', 'errors' => [], 'staff' => $staff],
+    'admin/media.php' => ['items' => [], 'totalCount' => 0, 'page' => 1, 'totalPages' => 1, 'filters' => ['type' => '', 'date' => '', 'q' => ''], 'months' => [], 'staff' => $staff],
+    'admin/media-upload.php' => ['altText' => '', 'errors' => [], 'staff' => $staff],
 ];
 
 foreach ($views as $view => $data) {

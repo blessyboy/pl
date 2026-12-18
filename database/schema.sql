@@ -96,7 +96,7 @@ CREATE TABLE property_audit_logs (
 
 CREATE TABLE property_media (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    property_id BIGINT UNSIGNED NOT NULL,
+    property_id BIGINT UNSIGNED NULL,
     media_type ENUM('featured','gallery','floor_plan','attachment') NOT NULL DEFAULT 'gallery',
     storage_key VARCHAR(500) NOT NULL,
     original_name VARCHAR(255) NOT NULL,
@@ -107,7 +107,7 @@ CREATE TABLE property_media (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_property_media_order (property_id, media_type, sort_order),
-    CONSTRAINT fk_property_media_property FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE CASCADE
+    CONSTRAINT fk_property_media_property FOREIGN KEY (property_id) REFERENCES properties(id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 CREATE TABLE enquiries (

@@ -94,18 +94,61 @@ final class MediaRepository
         return $query->fetchAll();
     }
 
-    public function library(int $limit = 30, int $offset = 0): array
+    public function library(int $limit = 30, int $offset = 0, array $filters = []): array
     {
-        $query = $this->db->prepare("SELECT m.id, m.property_id, m.media_type, m.original_name, m.mime_type, m.file_size, m.alt_text, m.created_at, p.title AS property_title, p.publication_status FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.media_type IN ('featured','gallery','floor_plan') AND m.mime_type LIKE 'image/%' ORDER BY m.created_at DESC, m.id DESC LIMIT :limit OFFSET :offset");
+        [$where, $params] = $this->libraryWhere($filters);
+        $query = $this->db->prepare("SELECT m.id, m.property_id, m.media_type, m.original_name, m.mime_type, m.file_size, m.alt_text, m.created_at, p.title AS property_title, p.publication_status, COALESCE(u.email, 'Staff') AS uploaded_by FROM property_media m LEFT JOIN properties p ON p.id = m.property_id LEFT JOIN users u ON u.id = p.author_id WHERE " . implode(' AND ', $where) . " ORDER BY m.created_at DESC, m.id DESC LIMIT :limit OFFSET :offset");
+        foreach ($params as $key => $value) $query->bindValue(':' . $key, $value);
         $query->bindValue(':limit', max(1, min($limit, 100)), PDO::PARAM_INT);
         $query->bindValue(':offset', max(0, $offset), PDO::PARAM_INT);
         $query->execute();
         return $query->fetchAll();
     }
 
-    public function countLibraryImages(): int
+    public function countLibraryImages(array $filters = []): int
     {
-        return (int)$this->db->query("SELECT COUNT(*) FROM property_media WHERE media_type IN ('featured','gallery','floor_plan') AND mime_type LIKE 'image/%'")->fetchColumn();
+        [$where, $params] = $this->libraryWhere($filters);
+        $query = $this->db->prepare('SELECT COUNT(*) FROM property_media m LEFT JOIN properties p ON p.id = m.property_id WHERE ' . implode(' AND ', $where));
+        $query->execute($params);
+        return (int)$query->fetchColumn();
+    }
+
+    public function libraryDates(): array
+    {
+        return $this->db->query("SELECT DISTINCT DATE_FORMAT(created_at, '%Y-%m') AS month_key FROM property_media ORDER BY month_key DESC")->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function findLibraryItem(int $mediaId): ?array
+    {
+        $query = $this->db->prepare("SELECT m.id, m.property_id, m.media_type, m.original_name, m.mime_type, m.file_size, m.alt_text, m.created_at, p.title AS property_title, p.publication_status, COALESCE(u.email, 'Staff') AS uploaded_by FROM property_media m LEFT JOIN properties p ON p.id = m.property_id LEFT JOIN users u ON u.id = p.author_id WHERE m.id = :id AND m.media_type IN ('featured','gallery','floor_plan','attachment') LIMIT 1");
+        $query->execute(['id' => $mediaId]);
+        return $query->fetch() ?: null;
+    }
+
+    public function updateLibraryAltText(int $mediaId, string $altText): bool
+    {
+        $query = $this->db->prepare("UPDATE property_media SET alt_text = :alt_text WHERE id = :id AND media_type IN ('featured','gallery','floor_plan')");
+        $query->execute(['alt_text' => $altText, 'id' => $mediaId]);
+        return $query->rowCount() > 0;
+    }
+
+    private function libraryWhere(array $filters): array
+    {
+        $where = ["m.media_type IN ('featured','gallery','floor_plan','attachment')"];
+        $params = [];
+        $type = $filters['type'] ?? '';
+        if ($type === 'images') $where[] = "m.mime_type LIKE 'image/%'";
+        elseif ($type === 'pdfs') $where[] = "m.mime_type = 'application/pdf'";
+        elseif ($type === 'documents') $where[] = "m.mime_type NOT LIKE 'image/%' AND m.mime_type <> 'application/pdf'";
+        if (!empty($filters['date']) && preg_match('/^\\d{4}-\\d{2}$/', (string)$filters['date'])) {
+            $where[] = "DATE_FORMAT(m.created_at, '%Y-%m') = :media_date";
+            $params['media_date'] = $filters['date'];
+        }
+        if (!empty($filters['q'])) {
+            $where[] = '(m.original_name LIKE :media_search OR m.alt_text LIKE :media_search OR p.title LIKE :media_search)';
+            $params['media_search'] = '%' . $filters['q'] . '%';
+        }
+        return [$where, $params];
     }
 
     public function reorderGallery(int $propertyId, mixed $submittedOrder): bool
@@ -174,21 +217,22 @@ final class MediaRepository
         return $changed;
     }
 
-    public function saveUploads(int $propertyId, array $uploads, string $altText, ?int $selectedPrimaryId): array
+    public function saveUploads(?int $propertyId, array $uploads, string $altText, ?int $selectedPrimaryId): array
     {
         $storedKeys = [];
         try {
             $primaryId = null;
             foreach ($uploads as $upload) {
                 $mediaType = $upload['media_type'];
-                if ($mediaType === 'featured') {
+                if ($propertyId !== null && $mediaType === 'featured') {
                     $this->demoteFeatured($propertyId);
                 }
+                $storageOwnerId = $propertyId ?? 0;
                 $stored = $upload['mime_type'] === 'application/pdf'
-                    ? $this->storePdf($propertyId, $upload)
-                    : $this->storeWebp($propertyId, $upload);
+                    ? $this->storePdf($storageOwnerId, $upload)
+                    : $this->storeWebp($storageOwnerId, $upload);
                 $storedKeys[] = $stored['storage_key'];
-                $sortOrder = $this->nextSortOrder($propertyId);
+                $sortOrder = $propertyId === null ? 0 : $this->nextSortOrder($propertyId);
                 $query = $this->db->prepare('INSERT INTO property_media (property_id, media_type, storage_key, original_name, mime_type, file_size, alt_text, sort_order) VALUES (:property_id, :media_type, :storage_key, :original_name, :mime_type, :file_size, :alt_text, :sort_order)');
                 $query->execute([
                     'property_id' => $propertyId,
@@ -225,21 +269,23 @@ final class MediaRepository
 
     public function findForDelivery(int $mediaId): ?array
     {
-        $query = $this->db->prepare("SELECT m.id, m.media_type, m.storage_key, m.original_name, m.mime_type, m.file_size, p.publication_status FROM property_media m JOIN properties p ON p.id = m.property_id WHERE m.id = :id AND m.media_type IN ('featured','gallery','floor_plan','attachment') LIMIT 1");
+        $query = $this->db->prepare("SELECT m.id, m.property_id, m.media_type, m.storage_key, m.original_name, m.mime_type, m.file_size, p.publication_status FROM property_media m LEFT JOIN properties p ON p.id = m.property_id WHERE m.id = :id AND m.media_type IN ('featured','gallery','floor_plan','attachment') LIMIT 1");
         $query->execute(['id' => $mediaId]);
         $media = $query->fetch();
         return $media ?: null;
     }
 
-    public function remove(int $mediaId, int $propertyId): bool
+    public function remove(int $mediaId, ?int $propertyId): bool
     {
-        $query = $this->db->prepare("SELECT storage_key FROM property_media WHERE id = :id AND property_id = :property_id AND media_type IN ('featured','gallery','floor_plan','attachment') LIMIT 1");
-        $query->execute(['id' => $mediaId, 'property_id' => $propertyId]);
+        $sql = "SELECT storage_key FROM property_media WHERE id = :id AND media_type IN ('featured','gallery','floor_plan','attachment') AND " . ($propertyId === null ? 'property_id IS NULL' : 'property_id = :property_id') . ' LIMIT 1';
+        $query = $this->db->prepare($sql);
+        $params = ['id' => $mediaId]; if ($propertyId !== null) $params['property_id'] = $propertyId;
+        $query->execute($params);
         $storageKey = $query->fetchColumn();
         if (!is_string($storageKey)) return false;
 
-        $delete = $this->db->prepare('DELETE FROM property_media WHERE id = :id AND property_id = :property_id');
-        $delete->execute(['id' => $mediaId, 'property_id' => $propertyId]);
+        $delete = $this->db->prepare('DELETE FROM property_media WHERE id = :id AND ' . ($propertyId === null ? 'property_id IS NULL' : 'property_id = :property_id'));
+        $delete->execute($params);
         $this->deleteStoredFiles([$storageKey]);
         return true;
     }
